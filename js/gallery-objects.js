@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 
 const lcg = s => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
+const flickers = [], glints = []; // animated candle flames / crystal glints (see animateObjetGlow)
 const lathe = (pts, mat, seg = 40) => new THREE.Mesh(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg), mat);
 const shadowed = o => { o.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); return o; };
 
@@ -19,8 +20,10 @@ function rings(M) {
   const g = new THREE.Group(), band = new THREE.TorusGeometry(.3, .045, 20, 72);
   const a = new THREE.Mesh(band, M.gold), b = new THREE.Mesh(band, M.gold);
   a.position.set(-.17, .46, 0); a.rotation.set(.1, 1.15, 0); b.position.set(.17, .46, 0); b.rotation.set(-.1, -1.15, 0); g.add(a, b);
-  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(.1, 0), new THREE.MeshPhysicalMaterial({ color: '#fdfcff', roughness: 0, transmission: .0, metalness: .1, clearcoat: 1, emissive: '#fff2d2', emissiveIntensity: .25 }));
+  const crystalMat = new THREE.MeshPhysicalMaterial({ color: '#fdfcff', roughness: .04, metalness: .05, clearcoat: 1, clearcoatRoughness: .03, reflectivity: 1, envMapIntensity: 1.8, emissive: '#fff0c8', emissiveIntensity: 1.3, flatShading: true });
+  const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(.1, 0), crystalMat);
   crystal.scale.y = 1.4; crystal.position.set(0, .83, 0); g.add(crystal);
+  glints.push({ mat: crystalMat, phase: glints.length * 1.9, base: 1.3 });
   g.position.y = 1.0; return g;
 }
 
@@ -85,15 +88,20 @@ export function blossoms(M, r, center, radius, count, tall = false) {
 // Three-arm candelabra with pearl-white candles and tiny warm flames.
 function candelabra(M) {
   const g = new THREE.Group();
+  const geoFlame = new THREE.SphereGeometry(.026, 12, 10), geoHalo = new THREE.SphereGeometry(.075, 12, 10);
+  // One HDR flame/halo material per candelabra so the flicker animates all three candles together.
+  const flameMat = new THREE.MeshBasicMaterial(); flameMat.color.setRGB(3.9, 2.45, 1.0);
+  const haloMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1.5, 1.08, .52), transparent: true, opacity: .22, depthWrite: false, blending: THREE.AdditiveBlending });
   g.add(lathe([[0, 0], [.2, 0], [.2, .04], [.1, .08], [.06, .18], [.08, .24], [.04, .3], [.035, .62], [0, .62]], M.gold, 28));
   for (const s of [-1, 0, 1]) {
     const x = s * .26, curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, .44, 0), new THREE.Vector3(x * .7, .5, 0), new THREE.Vector3(x, .62, 0)]);
     if (s !== 0) g.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, .014, 8), M.gold));
     const baseY = s === 0 ? .62 : .62, cup = lathe([[0, 0], [.045, 0], [.06, .05], [.03, .05], [0, .03]], M.gold, 16); cup.position.set(x, baseY, 0); g.add(cup);
     const h = s === 0 ? .36 : .28, can = new THREE.Mesh(new THREE.CylinderGeometry(.026, .026, h, 16), M.candle); can.position.set(x, baseY + .04 + h / 2, 0); g.add(can);
-    const flame = new THREE.Mesh(new THREE.SphereGeometry(.026, 12, 10), M.flame); flame.scale.set(1, 1.9, 1); flame.position.set(x, baseY + .04 + h + .05, 0); g.add(flame);
-    const halo = new THREE.Mesh(new THREE.SphereGeometry(.07, 12, 10), new THREE.MeshBasicMaterial({ color: '#ffe3a1', transparent: true, opacity: .2, depthWrite: false })); halo.position.copy(flame.position); g.add(halo);
+    const flame = new THREE.Mesh(geoFlame, flameMat); flame.scale.set(1, 1.9, 1); flame.position.set(x, baseY + .04 + h + .05, 0); g.add(flame);
+    const halo = new THREE.Mesh(geoHalo, haloMat); halo.position.copy(flame.position); g.add(halo);
   }
+  flickers.push({ mat: flameMat, halo: haloMat, base: flameMat.color.clone(), phase: flickers.length * 2.1 + .7 });
   g.scale.setScalar(1.15); g.position.y = 1.0; return g;
 }
 
@@ -104,7 +112,9 @@ function cloche(M) {
   const pillow = new THREE.Mesh(new THREE.SphereGeometry(.2, 24, 16), new THREE.MeshStandardMaterial({ color: '#f6e6e1', roughness: .9 })); pillow.scale.set(1.15, .35, 1); pillow.position.y = .14; g.add(pillow);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(.065, .014, 12, 32), M.gold); ring.position.set(0, .26, 0); ring.rotation.x = .3; g.add(ring);
   g.add(blossoms(M, lcg(21), new THREE.Vector3(0, .17, 0), .27, 14));
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(.34, 40, 24, 0, Math.PI * 2, 0, Math.PI / 2), M.glass); dome.scale.y = 1.35; dome.position.y = .04; g.add(dome);
+  // Delicate crystal cloche: softer broad specular and low clearcoat so it reads as thin glass rather than plastic.
+  const clocheGlass = new THREE.MeshPhysicalMaterial({ color: '#ffffff', transparent: true, opacity: .14, roughness: .07, metalness: 0, clearcoat: .5, clearcoatRoughness: .25, reflectivity: .5, ior: 1.45, specularIntensity: .55, envMapIntensity: 1.25, depthWrite: false, side: THREE.DoubleSide });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(.34, 40, 24, 0, Math.PI * 2, 0, Math.PI / 2), clocheGlass); dome.scale.y = 1.35; dome.position.y = .04; g.add(dome);
   const knob = new THREE.Mesh(new THREE.SphereGeometry(.035, 12, 10), M.gold); knob.position.y = .04 + .34 * 1.35; g.add(knob);
   g.position.y = 1.0; return g;
 }
@@ -129,12 +139,23 @@ export function buildObjets(w, M, rooms, collide, options = {}) {
     const r = lcg(40 + ri);
     for (let k = 0; k < 7; k++) { const a = r() * Math.PI * 2, t = .25 + r() * .5, tip = new THREE.Vector3(Math.cos(a) * t, 1.5 + r() * .55, Math.sin(a) * t), curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(0, .8, 0), new THREE.Vector3(Math.cos(a) * t * .3, 1.2, Math.sin(a) * t * .3), tip); u.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 12, .01, 5), M.leaf)); }
     u.add(blossoms(M, r, new THREE.Vector3(0, 1.45, 0), .46, 34, true)); shadowed(u); collide({ x: ux, z: uz, radius: .4 });
+    const ush = new THREE.Mesh(new THREE.CircleGeometry(.62, 28), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: .75 })); ush.rotation.x = -Math.PI / 2; ush.position.set(ux, .0065, uz); w.scene.add(ush);
   });
 }
 
 let blob;
 export function blobTexture() {
   if (blob) return blob; const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), gr = g.createRadialGradient(64, 64, 4, 64, 64, 62);
-  gr.addColorStop(0, 'rgba(60,45,30,.38)'); gr.addColorStop(.6, 'rgba(60,45,30,.12)'); gr.addColorStop(1, 'rgba(60,45,30,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  gr.addColorStop(0, 'rgba(48,34,22,.52)'); gr.addColorStop(.55, 'rgba(48,34,22,.2)'); gr.addColorStop(1, 'rgba(48,34,22,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
   blob = new THREE.CanvasTexture(c); return blob;
+}
+
+// Warm candle flicker + a tiny crystal glint, driven each frame from the main loop.
+export function animateObjetGlow(t) {
+  for (const f of flickers) {
+    const n = .55 * Math.sin(t * 7.1 + f.phase) + .3 * Math.sin(t * 12.7 + f.phase * 2.2) + .25 * Math.sin(t * 3.3 + f.phase * .6);
+    f.mat.color.copy(f.base).multiplyScalar(1 + .11 * n);
+    f.halo.opacity = .22 + .06 * n;
+  }
+  for (const g of glints) g.mat.emissiveIntensity = g.base + .35 * Math.sin(t * 1.4 + g.phase) + .15 * Math.sin(t * 3.7 + g.phase * 1.3);
 }

@@ -1,65 +1,202 @@
 // Premium gallery architecture: marble floor, plaster walls with moldings, arched portals, vaulted ribs, garlands.
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { roseGeometry, leafGeometry } from './gallery-objects.js';
 
 export const H = 5.6; // room height
 const lcg = s => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-const mkTex = c => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+const makeCanvas = size => { const c = document.createElement('canvas'); c.width = c.height = size; return c; };
+const mkTex = (c, { repeat = [1, 1], srgb = true } = {}) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); return t; };
+// Draw a routine nine times (tiled ±size) so wrapped textures have no visible seams.
+const wrapped = (size, draw) => { for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) draw(ox, oy); };
 
-// Soft ivory marble with warm veins. `grid` draws tile joints in champagne gold.
-export function marbleTexture({ grid = 0, seed = 11, base = '#fdf3f9', size = 1024 } = {}) {
-  const c = document.createElement('canvas'); c.width = c.height = size;
-  const g = c.getContext('2d'), r = lcg(seed);
-  g.fillStyle = base; g.fillRect(0, 0, size, size);
-  for (let i = 0; i < 90; i++) {
-    const x = r() * size, y = r() * size, rad = 40 + r() * 140, gr = g.createRadialGradient(x, y, 0, x, y, rad);
-    gr.addColorStop(0, `rgba(${r() > .5 ? 255 : 208},${r() > .5 ? 250 : 198},${r() > .5 ? 240 : 184},${.05 + r() * .07})`);
-    gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+// Fine tileable grain so procedural surfaces never read as flat plastic.
+let _grainCanvas;
+function grain(g, alpha = .06) {
+  if (!_grainCanvas) {
+    _grainCanvas = makeCanvas(128); const c = _grainCanvas.getContext('2d'), img = c.createImageData(128, 128), r = lcg(913);
+    for (let i = 0; i < img.data.length; i += 4) { const v = Math.max(0, Math.min(255, 128 + (r() - .5) * 180)); img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
+    c.putImageData(img, 0, 0);
   }
-  for (let i = 0; i < 14; i++) {
-    let x = r() * size, y = r() * size, a = r() * Math.PI * 2; g.beginPath(); g.moveTo(x, y);
-    const n = 24 + r() * 20;
-    for (let k = 0; k < n; k++) { a += (r() - .5) * .7; x += Math.cos(a) * (10 + r() * 12); y += Math.sin(a) * (10 + r() * 12); g.lineTo(x, y); }
-    g.strokeStyle = `rgba(150,132,108,${.05 + r() * .12})`; g.lineWidth = .6 + r() * 1.6; g.stroke();
-  }
-  if (grid) {
-    g.strokeStyle = 'rgba(190,160,108,.5)'; g.lineWidth = 3;
-    for (let i = 0; i <= grid; i++) { const p = Math.min(size - 1.5, Math.max(1.5, i * size / grid)); g.beginPath(); g.moveTo(p, 0); g.lineTo(p, size); g.stroke(); g.beginPath(); g.moveTo(0, p); g.lineTo(size, p); g.stroke(); }
-  }
-  return mkTex(c);
+  g.save(); g.globalAlpha = alpha; g.globalCompositeOperation = 'overlay'; g.fillStyle = g.createPattern(_grainCanvas, 'repeat'); g.fillRect(0, 0, g.canvas.width, g.canvas.height); g.restore();
 }
 
-export function plasterTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d'), r = lcg(77);
-  const bg = g.createLinearGradient(0, 0, 0, 512); bg.addColorStop(0, '#fef3fa'); bg.addColorStop(1, '#f3e1ee'); g.fillStyle = bg; g.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 6000; i++) { const s = r() > .5 ? 255 : 150; g.fillStyle = `rgba(${s},${s - 6},${s - 16},${.012 + r() * .03})`; g.fillRect(r() * 512, r() * 512, 1 + r() * 3, 1 + r() * 3); }
-  return mkTex(c);
+// ---- Ivory / blush marble: diffuse + matched roughness + bump maps ----
+function veinPaths(seed, size, count = 16) {
+  const r = lcg(seed), out = [];
+  for (let i = 0; i < count; i++) {
+    let x = r() * size, y = r() * size, a = (r() * .45 + .2) * Math.PI + (r() - .5) * .85;
+    const steps = 24 + Math.floor(r() * 26), curl = (r() - .5) * .9, pts = [[x, y]];
+    for (let k = 0; k < steps; k++) { a += curl * .2 + (r() - .5) * .5; x += Math.cos(a) * (6 + r() * 10); y += Math.sin(a) * (6 + r() * 10); pts.push([x, y]); }
+    out.push({ pts, w: .55 + r() * 1.6, alpha: .075 + r() * .13 });
+  }
+  return out;
+}
+function tracePath(g, pts, ox, oy) { g.beginPath(); g.moveTo(pts[0][0] + ox, pts[0][1] + oy); for (let k = 1; k < pts.length; k++) g.lineTo(pts[k][0] + ox, pts[k][1] + oy); g.stroke(); }
+
+export function marbleMaps({ grid = 0, seed = 11, base = '#fdf3f9', size = 1024, veins = 16 } = {}) {
+  const color = makeCanvas(size), rough = makeCanvas(size), bump = makeCanvas(size);
+  const gc = color.getContext('2d'), gr = rough.getContext('2d'), gb = bump.getContext('2d');
+  const r = lcg(seed + 101);
+  const paths = veinPaths(seed, size, veins);
+  const clouds = []; for (let i = 0; i < 90; i++) clouds.push([r() * size, r() * size, 40 + r() * 140, r() > .5 ? 0 : 1, .05 + r() * .06]);
+  gc.fillStyle = base; gc.fillRect(0, 0, size, size);
+  gr.fillStyle = 'rgb(56,56,56)'; gr.fillRect(0, 0, size, size); // polished marble ≈ 0.22 roughness
+  gb.fillStyle = 'rgb(128,128,128)'; gb.fillRect(0, 0, size, size);
+  wrapped(size, (ox, oy) => {
+    for (const [x, y, rad, kind, a] of clouds) {
+      let g = gc.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, rad);
+      if (kind) { g.addColorStop(0, `rgba(255,250,246,${a})`); g.addColorStop(1, 'rgba(255,250,246,0)'); }
+      else { g.addColorStop(0, `rgba(214,196,176,${a * .8})`); g.addColorStop(1, 'rgba(214,196,176,0)'); }
+      gc.fillStyle = g; gc.fillRect(x + ox - rad, y + oy - rad, rad * 2, rad * 2);
+      g = gr.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, rad);
+      g.addColorStop(0, kind ? 'rgba(86,86,86,.22)' : 'rgba(40,40,40,.22)'); g.addColorStop(1, 'rgba(56,56,56,0)');
+      gr.fillStyle = g; gr.fillRect(x + ox - rad, y + oy - rad, rad * 2, rad * 2);
+      g = gb.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, rad);
+      g.addColorStop(0, kind ? 'rgba(138,138,138,.2)' : 'rgba(118,118,118,.2)'); g.addColorStop(1, 'rgba(128,128,128,0)');
+      gb.fillStyle = g; gb.fillRect(x + ox - rad, y + oy - rad, rad * 2, rad * 2);
+    }
+    // Soft spread + crisp core of each vein; veins are slightly rougher and recessed in the bump map.
+    for (const v of paths) {
+      gc.lineCap = gr.lineCap = gb.lineCap = 'round'; gc.lineJoin = gr.lineJoin = gb.lineJoin = 'round';
+      gc.strokeStyle = `rgba(178,158,138,${v.alpha * .55})`; gc.lineWidth = v.w * 3.2; tracePath(gc, v.pts, ox, oy);
+      gc.strokeStyle = `rgba(150,128,108,${v.alpha})`; gc.lineWidth = v.w; tracePath(gc, v.pts, ox, oy);
+      gr.strokeStyle = `rgba(128,128,128,${.3 + v.alpha})`; gr.lineWidth = v.w * 1.6; tracePath(gr, v.pts, ox, oy);
+      gb.strokeStyle = `rgba(104,104,104,${.28 + v.alpha})`; gb.lineWidth = v.w * 1.3; tracePath(gb, v.pts, ox, oy);
+    }
+    if (grid) {
+      gc.strokeStyle = 'rgba(196,170,126,.5)'; gc.lineWidth = 2.6;
+      for (let i = 0; i <= grid; i++) { const k = i * size / grid; gc.beginPath(); gc.moveTo(k, 0); gc.lineTo(k, size); gc.stroke(); gc.beginPath(); gc.moveTo(0, k); gc.lineTo(size, k); gc.stroke(); }
+      gc.strokeStyle = 'rgba(255,246,228,.28)'; gc.lineWidth = 1; // soft glint beside the champagne grout
+      for (let i = 0; i <= grid; i++) { const k = i * size / grid + 2.4; gc.beginPath(); gc.moveTo(k, 0); gc.lineTo(k, size); gc.stroke(); gc.beginPath(); gc.moveTo(0, k); gc.lineTo(size, k); gc.stroke(); }
+      gr.strokeStyle = 'rgb(150,150,150)'; gr.lineWidth = 3.6;
+      for (let i = 0; i <= grid; i++) { const k = i * size / grid; gr.beginPath(); gr.moveTo(k, 0); gr.lineTo(k, size); gr.stroke(); gr.beginPath(); gr.moveTo(0, k); gr.lineTo(size, k); gr.stroke(); }
+      gb.strokeStyle = 'rgb(78,78,78)'; gb.lineWidth = 3.6;
+      for (let i = 0; i <= grid; i++) { const k = i * size / grid; gb.beginPath(); gb.moveTo(k, 0); gb.lineTo(k, size); gb.stroke(); gb.beginPath(); gb.moveTo(0, k); gb.lineTo(size, k); gb.stroke(); }
+    }
+  });
+  grain(gc, .05); grain(gr, .1); grain(gb, .16);
+  return { map: mkTex(color), roughnessMap: mkTex(rough, { srgb: false }), bumpMap: mkTex(bump, { srgb: false }) };
+}
+// Backwards-compatible diffuse-only marble texture.
+export function marbleTexture({ grid = 0, seed = 11, base = '#fdf3f9', size = 1024 } = {}) { return marbleMaps({ grid, seed, base, size }).map; }
+
+// ---- Blush Venetian plaster: soft trowel clouds, fine grain, matched roughness/bump ----
+export function plasterMaps({ seed = 77, size = 1024 } = {}) {
+  const color = makeCanvas(size), rough = makeCanvas(size), bump = makeCanvas(size);
+  const gc = color.getContext('2d'), gr = rough.getContext('2d'), gb = bump.getContext('2d');
+  const r = lcg(seed);
+  gc.fillStyle = '#f9e5f0'; gc.fillRect(0, 0, size, size);
+  gr.fillStyle = 'rgb(226,226,226)'; gr.fillRect(0, 0, size, size);
+  gb.fillStyle = 'rgb(128,128,128)'; gb.fillRect(0, 0, size, size);
+  const clouds = []; for (let i = 0; i < 64; i++) clouds.push([r() * size, r() * size, 60 + r() * 190, r(), .05 + r() * .075]);
+  const strokes = []; for (let i = 0; i < 150; i++) strokes.push([r() * size, r() * size, 70 + r() * 240, (r() - .5) * 90, r() > .45, 1.5 + r() * 4.5, .05 + r() * .12]);
+  wrapped(size, (ox, oy) => {
+    for (const [x, y, rad, t, a] of clouds) {
+      let g = gc.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, rad);
+      g.addColorStop(0, t > .55 ? `rgba(255,242,249,${a})` : `rgba(234,201,222,${a})`); g.addColorStop(1, 'rgba(249,229,240,0)');
+      gc.fillStyle = g; gc.fillRect(x + ox - rad, y + oy - rad, rad * 2, rad * 2);
+      g = gr.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, rad);
+      g.addColorStop(0, t > .55 ? 'rgba(208,208,208,.3)' : 'rgba(242,242,242,.3)'); g.addColorStop(1, 'rgba(226,226,226,0)');
+      gr.fillStyle = g; gr.fillRect(x + ox - rad, y + oy - rad, rad * 2, rad * 2);
+      g = gb.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, rad);
+      g.addColorStop(0, t > .55 ? 'rgba(140,140,140,.25)' : 'rgba(116,116,116,.25)'); g.addColorStop(1, 'rgba(128,128,128,0)');
+      gb.fillStyle = g; gb.fillRect(x + ox - rad, y + oy - rad, rad * 2, rad * 2);
+    }
+    gc.lineCap = gr.lineCap = gb.lineCap = 'round';
+    for (const [x, y, len, curve, light, w, a] of strokes) {
+      const draw = (g, col) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(x + ox, y + oy); g.quadraticCurveTo(x + ox + len * .5, y + oy + curve * .5, x + ox + len, y + oy + curve); g.stroke(); };
+      draw(gc, light ? `rgba(255,244,250,${a * .55})` : `rgba(210,180,201,${a * .5})`);
+      draw(gr, light ? `rgba(198,198,198,${a})` : `rgba(250,250,250,${a})`);
+      draw(gb, light ? `rgba(150,150,150,${a * 1.4})` : `rgba(106,106,106,${a * 1.4})`);
+    }
+  });
+  grain(gc, .045); grain(gr, .12); grain(gb, .2);
+  return { map: mkTex(color, { repeat: [2, 1] }), roughnessMap: mkTex(rough, { srgb: false, repeat: [2, 1] }), bumpMap: mkTex(bump, { srgb: false, repeat: [2, 1] }) };
+}
+export function plasterTexture() { return plasterMaps().map; }
+
+// ---- Brushed antique gold: directional satin micro-streaks ----
+export function brushedMetalMaps({ seed = 9, size = 512 } = {}) {
+  const rough = makeCanvas(size), bump = makeCanvas(size);
+  const gr = rough.getContext('2d'), gb = bump.getContext('2d');
+  const r = lcg(seed);
+  gr.fillStyle = 'rgb(70,70,70)'; gr.fillRect(0, 0, size, size);   // satin gold ≈ 0.27 roughness
+  gb.fillStyle = 'rgb(128,128,128)'; gb.fillRect(0, 0, size, size);
+  for (let i = 0; i < 26; i++) { const x = r() * size, y = r() * size, rad = 50 + r() * 150, a = .16 + r() * .12; const g = gr.createRadialGradient(x, y, 0, x, y, rad); g.addColorStop(0, r() > .5 ? `rgba(104,104,104,${a})` : `rgba(42,42,42,${a})`); g.addColorStop(1, 'rgba(70,70,70,0)'); gr.fillStyle = g; gr.fillRect(x - rad, y - rad, rad * 2, rad * 2); }
+  for (let i = 0; i < 320; i++) {
+    const y = r() * size, x = r() * size, len = 50 + r() * 340, light = r() > .45, w = .5 + r() * 1.4, a = .2 + r() * .35, tilt = (r() - .5) * 1.2;
+    for (const ox of [-size, 0, size]) {
+      gr.strokeStyle = light ? `rgba(130,130,130,${a})` : `rgba(28,28,28,${a})`; gr.lineWidth = w; gr.beginPath(); gr.moveTo(x + ox, y); gr.lineTo(x + ox + len, y + tilt); gr.stroke();
+      gb.strokeStyle = light ? `rgba(158,158,158,${a * .8})` : `rgba(102,102,102,${a * .8})`; gb.lineWidth = w; gb.beginPath(); gb.moveTo(x + ox, y); gb.lineTo(x + ox + len, y + tilt); gb.stroke();
+    }
+  }
+  grain(gr, .1); grain(gb, .14);
+  return { roughnessMap: mkTex(rough, { srgb: false, repeat: [3, 3] }), bumpMap: mkTex(bump, { srgb: false, repeat: [3, 3] }) };
 }
 
 export function makeMaterials(env) {
-  const std = (color, rough, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
-  return {
-    floor: new THREE.MeshStandardMaterial({ map: marbleTexture({ grid: 4 }), roughness: .24, metalness: .04 }),
-    plaster: new THREE.MeshStandardMaterial({ map: plasterTexture(), roughness: .92 }),
-    ivory: std('#fef4fa', .52), dado: std('#efd9e8', .62), gold: Object.assign(std('#e0b865', .2, 1), { envMapIntensity: 2.4 }), green: std('#7f9677', .85),
-    marble: new THREE.MeshStandardMaterial({ map: marbleTexture({ seed: 5, base: '#fef0fa', size: 512 }), roughness: .16, metalness: .02, side: THREE.DoubleSide }),
-    porcelain: std('#fff7fc', .16),
+  const std = (color, rough, metal = 0, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, ...extra });
+  const floorMaps = marbleMaps({ grid: 4, seed: 11, base: '#fdf3f9', size: 1024 });
+  const plinthMaps = marbleMaps({ seed: 5, base: '#fef0fa', size: 512, veins: 10 });
+  const wallMaps = plasterMaps({ seed: 77, size: 1024 });
+  const goldMaps = brushedMetalMaps({ seed: 9, size: 512 });
+  const flame = new THREE.MeshBasicMaterial(); flame.color.setRGB(3.6, 2.35, .95); // HDR warm flame for a gentle bloom
+  const M = {
+    floor: new THREE.MeshStandardMaterial({ map: floorMaps.map, roughnessMap: floorMaps.roughnessMap, bumpMap: floorMaps.bumpMap, bumpScale: .028, roughness: 1, metalness: .04 }),
+    plaster: new THREE.MeshStandardMaterial({ map: wallMaps.map, roughnessMap: wallMaps.roughnessMap, bumpMap: wallMaps.bumpMap, bumpScale: .018, roughness: 1, metalness: 0 }),
+    ivory: std('#fef4fa', .52), dado: std('#efd9e8', .62),
+    gold: new THREE.MeshStandardMaterial({ color: '#e8c98a', roughness: 1, metalness: 1, roughnessMap: goldMaps.roughnessMap, bumpMap: goldMaps.bumpMap, bumpScale: .012 }),
+    ribGlow: new THREE.MeshStandardMaterial({ color: '#f3d9a4', roughness: .32, metalness: .55, emissive: '#ffe2ab', emissiveIntensity: .85 }),
+    green: std('#7f9677', .85),
+    marble: new THREE.MeshStandardMaterial({ map: plinthMaps.map, roughnessMap: plinthMaps.roughnessMap, bumpMap: plinthMaps.bumpMap, bumpScale: .01, roughness: 1, metalness: .02, side: THREE.DoubleSide }),
+    porcelain: std('#fff7fc', .12),
     // Flat, untextured finish for the divider walls between rooms (no speckle or gradient map).
     flatWall: std('#fdf0f8', .9),
-    glass: new THREE.MeshPhysicalMaterial({ color: '#ffffff', transparent: true, opacity: .2, roughness: .03, clearcoat: 1, depthWrite: false, side: THREE.DoubleSide }),
-    flame: new THREE.MeshBasicMaterial({ color: '#ffd98c' }), champagne: std('#ecd9a2', .12, .1),
+    glass: new THREE.MeshPhysicalMaterial({ color: '#ffffff', transparent: true, opacity: .18, roughness: .05, clearcoat: .6, clearcoatRoughness: .2, depthWrite: false, side: THREE.DoubleSide }),
+    flame, champagne: std('#ecd9a2', .12, .1),
     candle: std('#fdeef7', .5), leaf: std('#6f8a66', .7)
   };
+  if (env) for (const m of Object.values(M)) if (m.isMeshStandardMaterial || m.isMeshPhysicalMaterial) m.envMap = env;
+  return M;
 }
-function _unused() {}
 
-// Studio-like environment so polished gold, marble and glass pick up soft, warm reflections.
-export function makeEnvironment(renderer) {
+// Soft studio gradient fallback if RoomEnvironment cannot be built (e.g. an older GPU/driver).
+function canvasEnvironment(renderer) {
   const c = document.createElement('canvas'); c.width = 1024; c.height = 512; const g = c.getContext('2d');
   const bg = g.createLinearGradient(0, 0, 0, 512); bg.addColorStop(0, '#fff0fa'); bg.addColorStop(.5, '#f5e2ee'); bg.addColorStop(.52, '#d9b9cc'); bg.addColorStop(1, '#9c7d93'); g.fillStyle = bg; g.fillRect(0, 0, 1024, 512);
   g.fillStyle = '#ffffff'; for (const [x, y, w, h] of [[80, 70, 150, 90], [370, 50, 190, 80], [700, 80, 170, 100], [900, 130, 90, 60], [250, 170, 90, 50]]) g.fillRect(x, y, w, h);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping;
   const pm = new THREE.PMREMGenerator(renderer), env = pm.fromEquirectangular(t).texture; pm.dispose(); t.dispose(); return env;
+}
+
+// Gallery light-box environment: RoomEnvironment tinted to blush ivory / champagne, with soft pink wall
+// bounce, a pearl-lilac skylight and a warm marble bounce so gold, glass, pearls and marble reflect richly.
+function bouncePanel(envScene, color, intensity, x, y, z, sx, sy, sz) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity) }));
+  m.position.set(x, y, z); m.scale.set(sx, sy, sz); envScene.add(m); return m;
+}
+export function makeEnvironment(renderer) {
+  try {
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envScene = new RoomEnvironment(renderer);
+    envScene.traverse(o => {
+      if (!o.isMesh) return;
+      const m = o.material;
+      if (m.isMeshBasicMaterial) m.color.multiply(new THREE.Color('#ffeedd')); // luminous panels: warm
+      else if (m.isMeshStandardMaterial) { m.color.multiply(new THREE.Color(m.side === THREE.BackSide ? '#f7e1ea' : '#fae8ef')); m.roughness = Math.max(m.roughness, .62); }
+    });
+    bouncePanel(envScene, '#ff9fcb', 2.3, -11.5, 6, 0, .25, 10, 16);
+    bouncePanel(envScene, '#ffb3d6', 2.1, 11.5, 6, 0, .25, 10, 16);
+    bouncePanel(envScene, '#d9c4ec', 1.5, 0, 17.5, 0, 14, .25, 14);
+    bouncePanel(envScene, '#ffe3b0', .6, 0, .4, 0, 18, .2, 18);
+    const env = pmrem.fromScene(envScene, .035).texture;
+    pmrem.dispose(); envScene.dispose?.();
+    return env;
+  } catch (err) {
+    console.warn('[env] RoomEnvironment unavailable; using studio gradient fallback', err);
+    try { return canvasEnvironment(renderer); } catch { return null; }
+  }
 }
 
 // Soft pearl-blue sky glimpsed through the glass vault.
@@ -94,7 +231,7 @@ function plate(w, room, x, y, z, rotY, M) {
   });
   const grp = new THREE.Group(); grp.position.set(x, y, z); grp.rotation.y = rotY; grp.scale.setScalar(.95); w.scene.add(grp);
   const back = new THREE.Mesh(new THREE.BoxGeometry(2.86, .86, .05), M.gold); grp.add(back);
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(2.7, .8), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })); face.position.z = .03; grp.add(face);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(2.7, .8), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, color: new THREE.Color().setRGB(1.18, 1.18, 1.18) })); face.position.z = .03; grp.add(face);
 }
 
 // Wall bay: floor, plaster walls, dado panelling, crown moldings, ceiling edge strips and arched ceiling ribs.
@@ -118,7 +255,7 @@ function bay(w, M, zc, L, ribs, floorInlay, flatSides = false) {
     const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-4.8, H - .04, zc + o), new THREE.Vector3(0, H + 2, zc + o), new THREE.Vector3(4.8, H - .04, zc + o));
     const rib = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, .07, 8), M.ivory); w.scene.add(rib);
     if (o === ribs[0]) w.scene.add(vault(zc, L));
-    const line = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, .022, 6), M.gold); line.position.y = -.07; w.scene.add(line);
+    const line = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, .022, 6), M.ribGlow); line.position.y = -.07; w.scene.add(line);
   }
   if (floorInlay) {
     for (const [a, b2] of [[1.55, 1.62], [1.15, 1.18]]) { const ring = new THREE.Mesh(new THREE.RingGeometry(a, b2, 72), M.gold); ring.rotation.x = -Math.PI / 2; ring.position.set(0, .004, zc); w.scene.add(ring); }
@@ -206,10 +343,11 @@ export function welcomeSign(w, M, z, settings) {
   // Welcome sign enlarged to 1.5× (board, lettering and border scale together around the same centre).
   const grp = new THREE.Group(); grp.position.set(0, 2.9, z + .14); grp.scale.setScalar(1.5); w.scene.add(grp);
   grp.add(new THREE.Mesh(new THREE.BoxGeometry(5.4, 3.3, .12), M.gold));
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(5.1, 3.0), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false })); face.position.z = .07; grp.add(face);
+  const face = new THREE.Mesh(new THREE.PlaneGeometry(5.1, 3.0), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, color: new THREE.Color().setRGB(1.18, 1.18, 1.18) })); face.position.z = .07; grp.add(face);
 }
 
 export function buildShell(w, M, rooms, settings, secondSpace = null) {
+  const pearlMat = new THREE.MeshStandardMaterial({ color: '#fff8e8', emissive: '#ffe5b0', emissiveIntensity: 1.6, roughness: .22 });
   const n = rooms.length, secondRooms=secondSpace?.rooms||[],secondTitle={subtitle:`SPACE 02 · ${secondSpace?.title||'2번 공간'}`,name:secondSpace?.title||'2번 공간'},b = (...a) => { const m = w.box(...a); m.castShadow = false; return m; };
   // Shared welcome foyer. When space 2 is enabled, its mirrored entrance portal replaces the rear welcome wall.
   bay(w, M, -12, 12, [-2.2, 0, 2.2], false, true);
@@ -221,7 +359,7 @@ export function buildShell(w, M, rooms, settings, secondSpace = null) {
     const z = i * 12; bay(w, M, z, 12, [-5.5, -2.75, 0, 2.75, 5.5], true);
     // Hanging pearl pendants from the center rib.
     for (const [x, y, rad] of [[0, 4.6, .2], [-.34, 4.1, .14], [.3, 3.85, .17]]) {
-      const pearl = new THREE.Mesh(new THREE.SphereGeometry(rad, 20, 16), new THREE.MeshStandardMaterial({ color: '#fff6e4', emissive: '#ffe7b8', emissiveIntensity: .9, roughness: .3 })); pearl.position.set(x, y, z); w.scene.add(pearl);
+      const pearl = new THREE.Mesh(new THREE.SphereGeometry(rad, 20, 16), pearlMat); pearl.position.set(x, y, z); w.scene.add(pearl);
       const wire = new THREE.Mesh(new THREE.CylinderGeometry(.008, .008, H + .9 - y, 6), M.gold); wire.position.set(x, y + (H + .9 - y) / 2, z); w.scene.add(wire);
     }
     if (i < n - 1) portal(w, M, z + 6, rooms[i + 1], rooms[i]);
@@ -230,7 +368,7 @@ export function buildShell(w, M, rooms, settings, secondSpace = null) {
   if(secondRooms.length){
     for(let i=0;i<secondRooms.length;i++){
       const room=secondRooms[i],zc=-24-i*12;bay(w,M,zc,12,[-5.5,-2.75,0,2.75,5.5],true);
-      for(const [x,y,rad] of [[0,4.6,.2],[-.34,4.1,.14],[.3,3.85,.17]]){const pearl=new THREE.Mesh(new THREE.SphereGeometry(rad,20,16),new THREE.MeshStandardMaterial({color:'#fff6e4',emissive:'#ffe7b8',emissiveIntensity:.9,roughness:.3}));pearl.position.set(x,y,zc);w.scene.add(pearl);const wire=new THREE.Mesh(new THREE.CylinderGeometry(.008,.008,H+.9-y,6),M.gold);wire.position.set(x,y+(H+.9-y)/2,zc);w.scene.add(wire);}
+      for(const [x,y,rad] of [[0,4.6,.2],[-.34,4.1,.14],[.3,3.85,.17]]){const pearl=new THREE.Mesh(new THREE.SphereGeometry(rad,20,16),pearlMat);pearl.position.set(x,y,zc);w.scene.add(pearl);const wire=new THREE.Mesh(new THREE.CylinderGeometry(.008,.008,H+.9-y,6),M.gold);wire.position.set(x,y+(H+.9-y)/2,zc);w.scene.add(wire);}
       if(i<secondRooms.length-1)portal(w,M,zc-6,room,secondRooms[i+1]);
     }
     b(12,H,.2,M.plaster,0,H/2,-18-secondRooms.length*12);

@@ -25,14 +25,17 @@ export function createFrame(M, w, h, texture) {
   const highlight = new THREE.Mesh(new THREE.PlaneGeometry(w + .4, h + .4), new THREE.MeshBasicMaterial({ color: '#ffe3ad', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })); highlight.position.z = .009; group.add(highlight);
   const wallWash = new THREE.Mesh(new THREE.PlaneGeometry(w + 1.5, h + 1.5), new THREE.MeshBasicMaterial({ map: washTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })); wallWash.position.z = -.012; group.add(wallWash);
   const light = new THREE.Group(); group.add(light);
-  const item = { group, image, highlight, molding, mat, wallWash, light, M };
+  const item = { group, image, highlight, molding, mat, wallWash, light, M, glow: null, _glow: 0 };
   rebuildLight(item, w, h); return item;
 }
 function rebuildLight(item, w, h) {
-  const { light, M } = item; while (light.children.length) { const c = light.children.pop(); c.geometry?.dispose(); }
+  const { light, M } = item; while (light.children.length) { const c = light.children.pop(); c.geometry?.dispose(); if (c.userData.ownMaterial) c.material?.dispose(); }
   const bar = new THREE.Mesh(new THREE.CylinderGeometry(.022, .022, Math.min(.9, w * .55), 14), M.gold); bar.rotation.z = Math.PI / 2; bar.position.set(0, h / 2 + .27, .17); light.add(bar);
   const arm = new THREE.Mesh(new THREE.BoxGeometry(.02, .02, .17), M.gold); arm.position.set(0, h / 2 + .27, .08); light.add(arm);
-  const glow = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, Math.min(.8, w * .5), 8), new THREE.MeshBasicMaterial({ color: '#fff0c8' })); glow.rotation.z = Math.PI / 2; glow.position.set(0, h / 2 + .252, .17); light.add(glow);
+  // Warm HDR strip: tone-maps to crisp warm white and softly blooms through the composer.
+  const glowMat = new THREE.MeshBasicMaterial(); glowMat.color.setRGB(2.35, 1.95, 1.28);
+  const glow = new THREE.Mesh(new THREE.CylinderGeometry(.012, .012, Math.min(.8, w * .5), 8), glowMat); glow.rotation.z = Math.PI / 2; glow.position.set(0, h / 2 + .252, .17); glow.userData.ownMaterial = true; glow.userData.base = glowMat.color.clone(); light.add(glow);
+  item.glow = glow;
 }
 export function resizeFrame(item, w, h) {
   item.molding.geometry.dispose(); item.molding.geometry = moldingGeometry(w, h);
