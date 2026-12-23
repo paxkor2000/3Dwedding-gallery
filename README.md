@@ -1,0 +1,90 @@
+# 모두가 행복한 결혼식 — 3D Wedding Photo Gallery
+
+최태범과 이영아의 시간을 담은 3D 인터랙티브 웨딩 전시관입니다. 빌드가 필요 없는 정적 HTML/CSS/JavaScript와 Three.js(CDN import map)로 동작하며, GitHub Pages로 배포됩니다.
+
+## 주소
+
+- 공개 전시관: https://paxkor2000.github.io/3Dwedding-gallery/
+- 관리자 편집기: https://paxkor2000.github.io/3Dwedding-gallery/admin/
+- 데이터 파일: `content.json` (저장소 루트, 공개)
+- 저장소: https://github.com/paxkor2000/3Dwedding-gallery
+
+## 구성
+
+| 경로 | 설명 |
+| --- | --- |
+| `index.html` | 공개 관람 페이지 (인트로 → 3D 갤러리) |
+| `admin/index.html` | 관리자 편집기 (GitHub 토큰 인증) |
+| `js/main.js` | 앱 전체 로직 (인트로, 3D 월드, 관리자 편집, 콘텐츠 로드/저장) |
+| `js/gallery-*.js` | Three.js 전시관 건축·액자·오브제·캐릭터·대자보 |
+| `css/style.css`, `css/intro.css`, `css/admin-gate.css` | 스타일 |
+| `content.json` | 전시 설정·방·사진·대자보·입구 액자·크레디트 (관리자 저장 대상) |
+| `.nojekyll` | GitHub Pages에서 Jekyll 필터링 없이 정적 파일 그대로 배포 |
+
+## 콘텐츠 저장 방식 (GitHub Contents API)
+
+- 공개 페이지는 `${사이트}/content.json?ts=…`를 캐시 무효화해 불러옵니다. 파일을 못 읽으면 브라우저 `localStorage` → `DEFAULT_CONTENT` 순서로 대체합니다.
+- 관리자 페이지(`/admin/`)는 GitHub **Fine-grained Personal Access Token**을 확인한 뒤:
+  - 불러오기: `GET https://api.github.com/repos/paxkor2000/3Dwedding-gallery/contents/content.json` — GitHub Pages 재빌드(보통 30초~2분)를 기다리지 않고 방금 커밋한 상태를 바로 보여 주고 `sha`를 확보합니다.
+  - 저장하기: `PUT` 같은 주소로 `content.json`을 UTF-8 base64 인코딩해 커밋합니다 (`main` 브랜치, 최신 `sha`, 409 충돌 시 sha를 다시 받아 한 번 재시도). 성공하면 "깃허브에 저장 완료 · 약 1~2분 후 공개 페이지에 반영됩니다"라고 표시하고, 토큰이 없거나 실패하면 localStorage에만 저장하고 그 사실을 그대로 알려 줍니다.
+- 관리자 상단의 **토큰 변경 / 로그아웃** 버튼으로 저장된 토큰을 언제든 지울 수 있습니다.
+
+## 관리자용 GitHub Fine-grained 토큰 만들기
+
+1. GitHub에 `paxkor2000` 계정으로 로그인한 뒤 https://github.com/settings/personal-access-tokens/new 를 엽니다. (또는 Settings → Developer settings → Personal access tokens → Fine-grained tokens → **Generate new token**)
+2. **Token name**: 예) `3Dwedding-gallery-admin`
+3. **Expiration**: 원하는 만료 기간(예: 90일 또는 1년)
+4. **Repository access**: `Only select repositories` → **`paxkor2000/3Dwedding-gallery`** 선택
+5. **Permissions → Repository permissions**: **Contents**를 `Access: Read and write`로 설정 (Metadata는 자동으로 Read-only가 됩니다)
+6. **Generate token** → `github_pat_…`로 시작하는 토큰을 복사
+7. `https://paxkor2000.github.io/3Dwedding-gallery/admin/` 에 붙여넣고 **토큰 확인 후 입장**
+   - "이 기기에서 토큰 기억하기"를 체크하면 `localStorage`, 체크하지 않으면 탭을 닫을 때 지워지는 `sessionStorage`에만 보관됩니다.
+
+> 토큰은 이 브라우저에만 저장되며 소스 코드, `content.json`, 저장소 어디에도 기록되지 않습니다. 만료되면 관리자 화면에서 새 토큰을 입력하거나 **토큰 변경 / 로그아웃** 후 다시 로그인하세요.
+
+## 공개 관람 페이지 주요 기능
+
+- 인트로 화면(대표 사진 액자, 제목·소개 문구·커플 정보, 모바일 청첩장 링크) → "3D 갤러리 입장" → 조작 안내 → 3D 전시관
+- 1번 공간 ROOM 01~03 + FINAL ROOM(메시지룸·엔딩 크레디트), 입구 홀 대자보·16:9 액자, 2번 공간(대칭 배치)
+- PC: WASD/방향키 이동, Shift 1.5배속, 마우스 드래그 시선, E/SPACE 사진·대자보 보기, 휠 확대
+- 모바일: 가상 조이스틱, 화면 드래그 시선, 사진 터치·핀치 줌·더블탭 1x↔2x, 안드로이드 뒤로가기로 모달 닫기
+- 사진은 `images.weserv.nl` 경유 WebP(긴 변 1600px, 품질 78)로 미리 불러오고, 실패 시 원본 URL로 대체합니다. Dropbox 공유 링크는 `dl.dropboxusercontent.com` 직접 링크로 변환해 사용합니다.
+- 배경 음악(입장 후 자동 재생, HUD 버튼으로 끄기/켜기), FINAL ROOM 음악 전환(1.2s 페이드)
+- OG/공유 미리보기 기본값은 `index.html`의 정적 태그, 브라우저 실행 중에는 관리자 `settings.og*` 값으로 갱신됩니다.
+
+## 관리자 편집 항목
+
+- 기본 설정: 전시 제목, 인트로, 커플 정보, 예식 일시·장소, 대표 사진 URL, OG 설정, 이동 속도·카메라·캐릭터 크기, 배경 음악 URL·음량
+- 1번/2번 공간: ROOM 01~03·FINAL ROOM 이름·부제·소개, 사진 URL·제목·캡션·게시 여부·액자 위치(평면 선택 UI), 메시지룸 크레디트와 음악
+- 입구 관리: 좌·우 대자보 제목·본문, 입구 홀 좌·우 16:9 액자 이미지·제목·캡션 (2번 공간 대자보는 `2번 공간 > 대자보 설정`)
+
+## `content.json` 구조 개요
+
+```json
+{
+  "settings": { "title": "모두가 행복한 결혼식", "groom": "최태범", "bride": "이영아", "musicUrl": "", "musicVolume": 0.28, "coverPhotoUrl": "", "ogImageUrl": "", "ogTitle": "", "ogDescription": "" },
+  "rooms": [{ "id": "beginning", "name": "처음 만난 날", "subtitle": "ROOM 01 · THE BEGINNING", "published": true }],
+  "photos": [{ "id": "…", "roomId": "beginning", "wall": "side", "side": 1, "slot": 0, "url": "Dropbox 공유 URL", "displayUrl": "…", "title": "", "caption": "", "order": 0, "published": true }],
+  "posters": [{ "id": "poster-welcome-left", "roomId": "welcome", "side": -1, "title": "", "body": "", "published": true }],
+  "entranceFrames": [{ "id": "frame-welcome-left", "side": -1, "title": "", "caption": "", "imageUrl": "", "published": true }],
+  "credits": { "title": "A MESSAGE TO YOU", "speed": 22, "showPause": true, "blocks": [{ "text": "…", "size": 15, "space": 44 }] },
+  "secondSpace": { "enabled": true, "title": "2번 공간", "rooms": [], "photos": [], "posters": [], "credits": { }, "creditsMusicUrl": "" }
+}
+```
+
+초기 `content.json`은 `js/main.js`의 `DEFAULT_CONTENT`를 `normalizeContent`로 정규화한 기본값입니다(사진 0장, 좌·우 대자보/액자 슬롯 포함). 실제 사진과 문구는 사용자가 관리자에서 직접 등록합니다.
+
+## 로컬에서 확인하기
+
+빌드·npm 명령은 없습니다. 저장소 루트에서 정적 서버 하나만 띄우면 됩니다.
+
+```bash
+python3 -m http.server 8000
+# 공개: http://localhost:8000/   관리자: http://localhost:8000/admin/
+```
+
+## 참고
+
+- GitHub Pages(무료)는 공개 저장소에서만 동작합니다. 이 저장소는 Public입니다.
+- 사진은 외부 링크(Dropbox 등)로만 연결하므로 저장소 용량은 HTML/CSS/JS/JSON 수 KB 수준입니다.
+- GitHub Pages 재빌드에는 보통 30초~2분이 걸립니다. 관리자에서 저장 직후 공개 페이지가 아직 이전 상태이면 잠시 뒤 새로고침하세요.
