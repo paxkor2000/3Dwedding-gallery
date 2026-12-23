@@ -567,19 +567,8 @@ class MuseumWorld{
  buildSculptures(spaceId='main'){
   const isTwin=spaceId==='space2',galleryRooms=isTwin?content.secondSpace.rooms:content.rooms,palettes=[['#b35d47','#d6c0a1'],['#668ea0','#c7baa3'],['#bd8050','#879599'],['#a37b55','#c6b493']];
   const pedestalMat=this.mat('#dedbd4',.42),baseMat=this.mat('#aaa7a0',.55,.12);
-  for(let roomIndex=0;roomIndex<galleryRooms.length;roomIndex++){
-   for(const side of [-1,1]){
-    const sourceX=side*3.55,sourceZ=roomIndex*12+(side<0?-2.35:2.35),x=isTwin?-sourceX:sourceX,z=isTwin?mirrorZ(sourceZ):sourceZ,group=new THREE.Group();group.position.set(x,0,z);group.rotation.y=side*-.35+(isTwin?Math.PI:0);this.scene.add(group);
-    const foot=new THREE.Mesh(new THREE.CylinderGeometry(.57,.68,.16,12),baseMat);foot.position.y=.08;foot.castShadow=true;foot.receiveShadow=true;group.add(foot);
-    const plinth=new THREE.Mesh(new THREE.CylinderGeometry(.45,.54,.78,10),pedestalMat);plinth.position.y=.55;plinth.castShadow=true;group.add(plinth);
-    const top=new THREE.Mesh(new THREE.CylinderGeometry(.58,.58,.1,12),pedestalMat);top.position.y=.98;top.castShadow=true;group.add(top);
-    const stone=this.mat(palettes[roomIndex%palettes.length][side<0?0:1],.58,.06);
-    if((roomIndex+side+2)%3===0){const loop=new THREE.Mesh(new THREE.TorusKnotGeometry(.4,.13,88,12,2,3),stone);loop.position.y=1.68;loop.rotation.set(.18,.22,.12);loop.castShadow=true;group.add(loop);const bead=new THREE.Mesh(new THREE.IcosahedronGeometry(.22,1),this.mat('#c7a870',.35,.24));bead.position.set(.36,1.54,.08);group.add(bead);}
-    else if((roomIndex+side+2)%3===1){const torso=new THREE.Mesh(new THREE.SphereGeometry(.43,22,18),stone);torso.position.y=1.42;torso.scale.set(.78,1.05,.64);torso.castShadow=true;group.add(torso);const head=new THREE.Mesh(new THREE.IcosahedronGeometry(.34,2),stone);head.position.set(0,1.98,.02);head.scale.set(.88,1.18,.9);head.castShadow=true;group.add(head);const neck=new THREE.Mesh(new THREE.CylinderGeometry(.16,.23,.34,12),stone);neck.position.y=1.76;group.add(neck);}
-    else{const sculpture=new THREE.Mesh(new THREE.DodecahedronGeometry(.52,1),stone);const pos=sculpture.geometry.attributes.position;for(let k=0;k<pos.count;k++){const wobble=1+.14*Math.sin(pos.getX(k)*8+pos.getY(k)*5)*Math.cos(pos.getZ(k)*7);pos.setXYZ(k,pos.getX(k)*wobble,pos.getY(k)*wobble,pos.getZ(k)*wobble);}sculpture.geometry.computeVertexNormals();sculpture.position.y=1.66;sculpture.scale.set(.82,1.2,.72);sculpture.rotation.y=side*.3;sculpture.castShadow=true;group.add(sculpture);const ring=new THREE.Mesh(new THREE.TorusGeometry(.47,.055,10,48),this.mat('#b99a6a',.36,.35));ring.position.y=1.58;ring.rotation.x=Math.PI*.36;ring.rotation.z=.25;group.add(ring);}
-    this.obstacles.push({x,z,radius:.82});
-   }
-  }
+  // The sculptural objet plinths (rings, heart, bouquet, candelabra, cloche) already occupy the side aisles;
+  // keeping a second pedestal at the same spot buried the objets, so only the planters below are added here.
   // A few leafy planters soften the stone-and-concrete gallery without narrowing the central route.
   for(let roomIndex=0;roomIndex<galleryRooms.length;roomIndex++){
    const sourceX=roomIndex%2===0?-4.75:4.75,sourceZ=roomIndex*12+(roomIndex%2===0?3.1:-3.1),x=isTwin?-sourceX:sourceX,z=isTwin?mirrorZ(sourceZ):sourceZ,pot=new THREE.Group();pot.position.set(x,0,z);this.scene.add(pot);
