@@ -1,16 +1,7 @@
-// Ambient gallery atmosphere: golden champagne dust motes and softly tumbling blush/ivory rose petals.
-// Purely decorative: one draw call per layer, no collision, no raycast targets.
+// Footstep golden sparkle trail: tiny sparkles that appear briefly behind the visitor's shoes while walking.
+// Purely decorative: one pooled Points draw call, no collision, no raycast targets.
+// (Ambient floating petals and drifting dust motes were removed so the air stays clean when standing still.)
 import * as THREE from 'three';
-
-const lcg = s => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-
-function moteTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d');
-  const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gr.addColorStop(0, 'rgba(255,248,226,1)'); gr.addColorStop(.32, 'rgba(255,234,186,.6)'); gr.addColorStop(1, 'rgba(255,228,176,0)');
-  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
 
 // Tiny four-point golden sparkle sprite for the footstep trail.
 function sparkTexture() {
@@ -22,63 +13,8 @@ function sparkTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-// Single curled rose-petal silhouette (unit size, centred).
-function petalGeometry() {
-  const s = new THREE.Shape();
-  s.moveTo(0, -.5);
-  s.bezierCurveTo(.34, -.34, .48, .1, .2, .42);
-  s.bezierCurveTo(.12, .5, .05, .5, 0, .5);
-  s.bezierCurveTo(-.05, .5, -.12, .5, -.2, .42);
-  s.bezierCurveTo(-.48, .1, -.34, -.34, 0, -.5);
-  const geo = new THREE.ShapeGeometry(s, 14);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) { const x = pos.getX(i), y = pos.getY(i); pos.setZ(i, .32 * x * x - .14 * y * y + .07 * Math.sin(y * 6)); }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-export function createAmbient({ scene, rooms, secondSpace, isMobile = false, reducedMotion = false } = {}) {
-  const r = lcg(20261121);
-  const count = rooms?.length || 4;
-  const zMax = count * 12 - 6;
-  const hasSecond = Boolean(secondSpace?.rooms?.length);
-  const zMin = hasSecond ? -18 - secondSpace.rooms.length * 12 : -18;
-  const span = zMax - zMin;
+export function createAmbient({ scene, isMobile = false } = {}) {
   const group = new THREE.Group(); group.name = 'gallery-ambient'; scene.add(group);
-
-  // ---- Golden champagne dust motes ----
-  const dustN = isMobile ? 120 : 190;
-  const dPos = new Float32Array(dustN * 3), dBase = new Float32Array(dustN * 3), dPhase = new Float32Array(dustN), dRise = new Float32Array(dustN);
-  for (let i = 0; i < dustN; i++) {
-    const x = (r() - .5) * 10, y = .3 + r() * 5.2, z = zMin + 1 + r() * (span - 2);
-    dPos.set([x, y, z], i * 3); dBase.set([x, y, z], i * 3); dPhase[i] = r() * Math.PI * 2; dRise[i] = .025 + r() * .045;
-  }
-  const dGeo = new THREE.BufferGeometry();
-  const dAttr = new THREE.BufferAttribute(dPos, 3); dAttr.setUsage(THREE.DynamicDrawUsage);
-  dGeo.setAttribute('position', dAttr);
-  const dMat = new THREE.PointsMaterial({ map: moteTexture(), color: new THREE.Color().setRGB(1.55, 1.34, .92), size: isMobile ? .08 : .062, sizeAttenuation: true, transparent: true, opacity: .58, depthWrite: false, blending: THREE.AdditiveBlending });
-  const dust = new THREE.Points(dGeo, dMat);
-  dust.frustumCulled = false; dust.raycast = () => {}; dust.renderOrder = 3;
-  group.add(dust);
-
-  // ---- Soft blush / ivory rose petals (single instanced draw call) ----
-  const petalN = isMobile ? 64 : 82;
-  const petalMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .58, metalness: 0, side: THREE.DoubleSide, emissive: '#4a2a3a', emissiveIntensity: .18 });
-  const petals = new THREE.InstancedMesh(petalGeometry(), petalMat, petalN);
-  petals.frustumCulled = false; petals.raycast = () => {}; petals.name = 'ambient-petals';
-  const palette = ['#fbd3e3', '#f5bdd4', '#fde8f1', '#fff0e9', '#f3c4d7', '#fadbe8'].map(c => new THREE.Color(c));
-  const P = [];
-  for (let i = 0; i < petalN; i++) {
-    P.push({
-      x: (r() - .5) * 10.4, y: .3 + r() * 5.6, z: zMin + 1 + r() * (span - 2),
-      fall: .15 + r() * .2, swayA: .22 + r() * .5, swayF: .35 + r() * .5, phase: r() * Math.PI * 2,
-      rx: r() * 6.28, ry: r() * 6.28, rz: r() * 6.28, wx: (r() - .5) * 1.3, wy: (r() - .5) * 1.1, wz: (r() - .5) * 1.5,
-      scale: .065 + r() * .05,
-    });
-    petals.setColorAt(i, palette[i % palette.length]);
-  }
-  if (petals.instanceColor) petals.instanceColor.needsUpdate = true;
-  group.add(petals);
 
   // ---- Footstep golden sparkle trail: pooled Points ring buffer (1 draw call, no per-frame allocations) ----
   const sparkN = isMobile ? 40 : 72;
@@ -126,52 +62,14 @@ export function createAmbient({ scene, rooms, secondSpace, isMobile = false, red
     sPos.needsUpdate = true; sAlpha.needsUpdate = true; sSize.needsUpdate = true;
   }
 
-  const dummy = new THREE.Object3D();
-  const writePetal = i => { const p = P[i]; dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(p.rx, p.ry, p.rz); dummy.scale.setScalar(p.scale); dummy.updateMatrix(); petals.setMatrixAt(i, dummy.matrix); };
-  for (let i = 0; i < petalN; i++) writePetal(i);
-  petals.instanceMatrix.needsUpdate = true;
-
-  function update(dt, t, playerZ = 0) {
+  function update(dt) {
     updateSparkles(dt);
-    if (reducedMotion) return; // petals and motes stay still as a quiet, frozen composition
-    // dust: slow upward drift with gentle sinusoidal sway; wraps back near the floor
-    const arr = dAttr.array;
-    for (let i = 0; i < dustN; i++) {
-      const bx = dBase[i * 3], by = dBase[i * 3 + 1], bz = dBase[i * 3 + 2], ph = dPhase[i];
-      arr[i * 3] = bx + Math.sin(t * .32 + ph) * .32;
-      arr[i * 3 + 1] = .3 + ((by - .3 + t * dRise[i]) % 5.2);
-      arr[i * 3 + 2] = bz + Math.cos(t * .26 + ph * 1.3) * .28;
-    }
-    dAttr.needsUpdate = true;
-
-    // petals: drift down from the skylight while tumbling and swaying
-    for (let i = 0; i < petalN; i++) {
-      const p = P[i];
-      p.y -= p.fall * dt;
-      p.x += Math.sin(t * p.swayF + p.phase) * p.swayA * dt * .45;
-      p.z += Math.cos(t * p.swayF * .8 + p.phase * 1.4) * p.swayA * dt * .3;
-      p.rx += p.wx * dt; p.ry += p.wy * dt; p.rz += p.wz * dt;
-      if (p.x > 5.35) p.x = -5.35; else if (p.x < -5.35) p.x = 5.35;
-      if (p.z < zMin + .5) p.z += span - 1; else if (p.z > zMax - .5) p.z -= span - 1;
-      if (p.y < .05) { // respawn high under the glass vault, near the visitor
-        p.y = 5.0 + r() * .95; p.x = (r() - .5) * 10.4;
-        p.z = THREE.MathUtils.clamp(playerZ + (r() - .5) * 22, zMin + 1, zMax - 1);
-        p.rx = r() * 6.28; p.ry = r() * 6.28; p.rz = r() * 6.28;
-      } else if (Math.abs(p.z - playerZ) > 28) { // keep density around the visitor as they walk to another room
-        p.y = .8 + r() * 4.2; p.x = (r() - .5) * 10.4;
-        p.z = THREE.MathUtils.clamp(playerZ + (r() - .5) * 22, zMin + 1, zMax - 1);
-      }
-      writePetal(i);
-    }
-    petals.instanceMatrix.needsUpdate = true;
   }
 
   function dispose() {
     scene.remove(group);
-    dGeo.dispose(); dMat.map?.dispose(); dMat.dispose();
-    petals.geometry.dispose(); petalMat.dispose(); petals.dispose();
     sparkGeo.dispose(); sparkMat.dispose(); sparkMap.dispose();
   }
 
-  return { group, dust, petals, spark, emitSparkle, update, dispose };
+  return { group, spark, emitSparkle, update, dispose };
 }
