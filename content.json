@@ -61,12 +61,12 @@
   "photos": [],
   "secondSpace": {
     "enabled": true,
-    "title": "2번 공간",
+    "title": "2층 공간",
     "rooms": [
       {
         "id": "space2-beginning",
         "name": "처음 만난 날",
-        "subtitle": "SPACE 02 · ROOM 01",
+        "subtitle": "2F · ROOM 01",
         "description": "서로를 알아가며 천천히 마음을 나누기 시작한 시간",
         "center": 0,
         "accent": "#d8c3a1",
@@ -75,7 +75,7 @@
       {
         "id": "space2-our-days",
         "name": "함께한 날들",
-        "subtitle": "SPACE 02 · ROOM 02",
+        "subtitle": "2F · ROOM 02",
         "description": "여행과 데이트, 평범해서 더 소중했던 하루들",
         "center": 12,
         "accent": "#c4b7a0",
@@ -84,7 +84,7 @@
       {
         "id": "space2-next-chapter",
         "name": "다음 페이지",
-        "subtitle": "SPACE 02 · ROOM 03",
+        "subtitle": "2F · ROOM 03",
         "description": "이제 부부로 함께 써 내려갈 새로운 이야기",
         "center": 24,
         "accent": "#d9c9a9",
@@ -93,7 +93,7 @@
       {
         "id": "space2-message-room",
         "name": "당신에게 전하는 편지",
-        "subtitle": "SPACE 02 · ROOM 04",
+        "subtitle": "2F · ROOM 04",
         "description": "와주신 모든 분께 두 사람이 마음을 전합니다",
         "center": 36,
         "accent": "#d2b875",

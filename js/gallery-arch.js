@@ -4,6 +4,13 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { roseGeometry, leafGeometry } from './gallery-objects.js';
 
 export const H = 5.6; // room height
+// ---- 2층(원형 계단 위 2번 공간) 공유 상수 ----
+// 2층 바닥 높이: 1층 벽(H=5.6)과 유리 볼트(최고점 ≈ H+1 = 6.6) 위로 겹치지 않게 잡는다.
+export const FLOOR2_Y = 6.4;
+// 원형(나선형) 계단 사양 — main.js 의 보행·충돌 로직과 그대로 공유한다.
+// cx,cz: 중앙 기둥 / rIn,rOut: 안·바깥 반지름 / steps: 디딤판 수 / sweep: 전체 회전각(1.5바퀴)
+// 각도는 +z(캐릭터가 서 있는 쪽 입구)에서 +x 쪽으로 증가한다.
+export const STAIR = Object.freeze({ cx: 3.15, cz: -15.2, rIn: 0.44, rOut: 1.82, steps: 34, sweep: Math.PI * 3, rise: FLOOR2_Y / 34, delta: (Math.PI * 3) / 34, a0: -0.4, balconyFront: -16.5, halfX: 5.92 });
 const lcg = s => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 const makeCanvas = size => { const c = document.createElement('canvas'); c.width = c.height = size; return c; };
 const mkTex = (c, { repeat = [1, 1], srgb = true } = {}) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); return t; };
@@ -236,49 +243,51 @@ function plate(w, room, x, y, z, rotY, M) {
 
 // Wall bay: floor, plaster walls, dado panelling, crown moldings, ceiling edge strips and arched ceiling ribs.
 // flatSides: entrance hall only — side walls use the flat untextured finish and skip the vertical tile joints.
-function bay(w, M, zc, L, ribs, floorInlay, flatSides = false) {
+// opts.y0: 수직 오프셋(2층 방은 FLOOR2_Y). opts.vault: { z, len } — 기본은 방 전체 길이.
+function bay(w, M, zc, L, ribs, floorInlay, flatSides = false, opts = {}) {
+  const y0 = opts.y0 || 0, vaultSpec = opts.vault || { z: zc, len: L };
   const b = (...a) => { const m = w.box(...a); m.castShadow = false; return m; };
-  b(12, .22, L, M.floor, 0, -.12, zc);
+  b(12, .22, L, M.floor, 0, -.12 + y0, zc);
   for (const s of [-1, 1]) {
-    b(.16, H, L, flatSides ? M.flatWall : M.plaster, s * 6, H / 2, zc);
+    b(.16, H, L, flatSides ? M.flatWall : M.plaster, s * 6, H / 2 + y0, zc);
     // Entrance hall: no skirting, dado panel, cap or crown stripes on the side walls, so only the framed art reads.
     // The ceiling edge strip (H-.04) belongs to the ceiling and is kept.
     if (!flatSides) {
-      b(.16, .36, L, M.ivory, s * 5.88, .18, zc); b(.07, .98, L, M.dado, s * 5.9, .85, zc); b(.12, .09, L, M.ivory, s * 5.87, 1.38, zc);
-      b(.2, .16, L, M.ivory, s * 5.82, H - .5, zc); b(.34, .1, L, M.ivory, s * 5.74, H - .32, zc); b(.52, .1, L, M.ivory, s * 5.65, H - .18, zc);
-      b(.03, .05, L, M.gold, s * 5.62, H - .26, zc);
+      b(.16, .36, L, M.ivory, s * 5.88, .18 + y0, zc); b(.07, .98, L, M.dado, s * 5.9, .85 + y0, zc); b(.12, .09, L, M.ivory, s * 5.87, 1.38 + y0, zc);
+      b(.2, .16, L, M.ivory, s * 5.82, H - .5 + y0, zc); b(.34, .1, L, M.ivory, s * 5.74, H - .32 + y0, zc); b(.52, .1, L, M.ivory, s * 5.65, H - .18 + y0, zc);
+      b(.03, .05, L, M.gold, s * 5.62, H - .26 + y0, zc);
     }
-    b(1.2, .12, L, M.ivory, s * 5.4, H - .04, zc);
-    if (L >= 12 && !flatSides) for (let k = 0; k < 5; k++) b(.09, .86, .06, M.ivory, s * 5.86, .85, zc - 4.8 + k * 2.4);
+    b(1.2, .12, L, M.ivory, s * 5.4, H - .04 + y0, zc);
+    if (L >= 12 && !flatSides) for (let k = 0; k < 5; k++) b(.09, .86, .06, M.ivory, s * 5.86, .85 + y0, zc - 4.8 + k * 2.4);
   }
   for (const o of ribs) {
-    const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-4.8, H - .04, zc + o), new THREE.Vector3(0, H + 2, zc + o), new THREE.Vector3(4.8, H - .04, zc + o));
+    const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-4.8, H - .04 + y0, zc + o), new THREE.Vector3(0, H + 2 + y0, zc + o), new THREE.Vector3(4.8, H - .04 + y0, zc + o));
     const rib = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, .07, 8), M.ivory); w.scene.add(rib);
-    if (o === ribs[0]) w.scene.add(vault(zc, L));
+    if (o === ribs[0]) w.scene.add(vault(vaultSpec.z, vaultSpec.len, y0));
     const line = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, .022, 6), M.ribGlow); line.position.y = -.07; w.scene.add(line);
   }
   if (floorInlay) {
-    for (const [a, b2] of [[1.55, 1.62], [1.15, 1.18]]) { const ring = new THREE.Mesh(new THREE.RingGeometry(a, b2, 72), M.gold); ring.rotation.x = -Math.PI / 2; ring.position.set(0, .004, zc); w.scene.add(ring); }
-    for (const x of [-2.2, 2.2]) { const line = new THREE.Mesh(new THREE.PlaneGeometry(.035, L - .4), M.gold); line.rotation.x = -Math.PI / 2; line.position.set(x, .004, zc); w.scene.add(line); }
+    for (const [a, b2] of [[1.55, 1.62], [1.15, 1.18]]) { const ring = new THREE.Mesh(new THREE.RingGeometry(a, b2, 72), M.gold); ring.rotation.x = -Math.PI / 2; ring.position.set(0, .004 + y0, zc); w.scene.add(ring); }
+    for (const x of [-2.2, 2.2]) { const line = new THREE.Mesh(new THREE.PlaneGeometry(.035, L - .4), M.gold); line.rotation.x = -Math.PI / 2; line.position.set(x, .004 + y0, zc); w.scene.add(line); }
   }
 }
 
 // Translucent glass barrel vault over each bay.
-function vault(zc, L) {
+function vault(zc, L, y0 = 0) {
   const geo = new THREE.CylinderGeometry(1, 1, 1, 48, 1, true, Math.PI / 2, Math.PI);
   const m = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ color: '#f5efe4', transparent: true, opacity: .1, roughness: .1, side: THREE.DoubleSide, depthWrite: false }));
-  m.rotation.x = Math.PI / 2; m.scale.set(4.8, L, 1); m.position.set(0, H - .04, zc); return m;
+  m.rotation.x = Math.PI / 2; m.scale.set(4.8, L, 1); m.position.set(0, H - .04 + y0, zc); return m;
 }
 
 // Soft floral garland that follows an arch (instanced meshes keep it cheap).
-function garland(w, z, dir, M) {
+function garland(w, z, dir, M, y0 = 0) {
   // Slimmer garland: smaller blooms and leaves, hugging the arch surface more closely.
   const N = 46, r = lcg(7 + Math.round(z * 3)), o = new THREE.Object3D(), col = new THREE.Color();
   const flowers = new THREE.InstancedMesh(roseGeometry(), new THREE.MeshStandardMaterial({ roughness: .6 }), N);
   const leaves = new THREE.InstancedMesh(leafGeometry(), new THREE.MeshStandardMaterial({ roughness: .7, side: THREE.DoubleSide }), N * 4);
   const pal = ['#fbf4ee', '#f3d6d2', '#efc3c0', '#fffaf3', '#e9cdbd'], greens = ['#78906f', '#8aa381', '#64805f'];
   for (let i = 0; i < N; i++) {
-    const t = Math.PI * i / (N - 1), s = Math.sin(t), x = 2.02 * Math.cos(t), y = 3.2 + 1.74 * s;
+    const t = Math.PI * i / (N - 1), s = Math.sin(t), x = 2.02 * Math.cos(t), y = 3.2 + 1.74 * s + y0;
     o.position.set(x + (r() - .5) * .06, y + (r() - .5) * .06, z + dir * (.19 + r() * .02)); o.rotation.set(dir * Math.PI / 2, 0, 0); o.scale.setScalar((.058 + r() * .03 + .022 * s) * .8); o.updateMatrix(); flowers.setMatrixAt(i, o.matrix); flowers.setColorAt(i, col.set(pal[i % pal.length]));
     for (let k = 0; k < 4; k++) { const side = k % 2 ? 1 : -1; o.position.set(x + (r() - .5) * .07, y + (r() - .5) * .07, z + dir * (.16 + r() * .02)); o.rotation.set(0, dir > 0 ? 0 : Math.PI, -t + Math.PI / 2 + side * (.7 + r() * .6)); o.scale.setScalar((.14 + r() * .06) * .8); o.updateMatrix(); leaves.setMatrixAt(i * 4 + k, o.matrix); leaves.setColorAt(i * 4 + k, col.set(greens[(i + k) % 3])); }
   }
@@ -297,41 +306,42 @@ function archWall(w, M, xa, xb, z, thickness, bottomY = 0) {
   shape.moveTo(x0, bottomY);
   shape.lineTo(x1, bottomY);
   // Walk the vault edge from x1 back to x0 so the outline stays a single, non-self-intersecting polygon.
-  for (let i = 0; i <= steps; i++) { const x = x1 + (x0 - x1) * (i / steps); shape.lineTo(x, vaultY(x)); }
+  for (let i = 0; i <= steps; i++) { const x = x1 + (x0 - x1) * (i / steps); shape.lineTo(x, vaultY(x) + bottomY); }
   shape.closePath();
   const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false, curveSegments: 1 }), M.flatWall);
   mesh.position.z = z - thickness / 2; mesh.castShadow = false; w.scene.add(mesh); return mesh;
 }
 
 // Arched portal in a divider wall (z) with gold archivolt, columns, label plates and a floral garland.
-function portal(w, M, z, front, back) {
+function portal(w, M, z, front, back, y0 = 0) {
   // Header spans the opening; its top follows the vault instead of a flat line.
   const wingShape = new THREE.Shape();
   wingShape.moveTo(-1.9, 3.2); wingShape.lineTo(-1.8, 3.2); wingShape.absellipse(0, 3.2, 1.8, 1.55, Math.PI, 0, true); wingShape.lineTo(1.9, 3.2);
   for (let i = 0; i <= 24; i++) { const x = 1.9 - 3.8 * (i / 24); wingShape.lineTo(x, vaultY(x)); }
   wingShape.closePath();
-  const header = new THREE.Mesh(new THREE.ExtrudeGeometry(wingShape, { depth: .26, bevelEnabled: false, curveSegments: 48 }), M.flatWall); header.position.set(0, 0, z - .13); w.scene.add(header);
+  const header = new THREE.Mesh(new THREE.ExtrudeGeometry(wingShape, { depth: .26, bevelEnabled: false, curveSegments: 48 }), M.flatWall); header.position.set(0, y0, z - .13); w.scene.add(header);
   for (const s of [-1, 1]) {
     // Side wings: a plaster panel from the portal edge out to the wall, topped by the vault curve.
-    archWall(w, M, s * 1.8, s * 6, z, .26);
+    archWall(w, M, s * 1.8, s * 6, z, .26, y0);
     for (const d of [-1, 1]) {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(.15, .17, 3.2, 24), M.ivory); col.position.set(s * 2.02, 1.6, z + d * .27); w.scene.add(col);
-      for (const [y, rad] of [[.1, .21], [3.12, .19]]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(rad, .035, 8, 28), M.gold); ring.rotation.x = Math.PI / 2; ring.position.set(s * 2.02, y, z + d * .27); w.scene.add(ring); }
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(.22, .15, .16, 24), M.ivory); cap.position.set(s * 2.02, 3.28, z + d * .27); w.scene.add(cap);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(.15, .17, 3.2, 24), M.ivory); col.position.set(s * 2.02, 1.6 + y0, z + d * .27); w.scene.add(col);
+      for (const [y, rad] of [[.1, .21], [3.12, .19]]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(rad, .035, 8, 28), M.gold); ring.rotation.x = Math.PI / 2; ring.position.set(s * 2.02, y + y0, z + d * .27); w.scene.add(ring); }
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(.22, .15, .16, 24), M.ivory); cap.position.set(s * 2.02, 3.28 + y0, z + d * .27); w.scene.add(cap);
     }
   }
   for (const d of [-1, 1]) {
-    const pts = (rx, ry) => { const p = []; for (let i = 0; i <= 56; i++) { const t = Math.PI * (1 - i / 56); p.push(new THREE.Vector3(rx * Math.cos(t), 3.2 + ry * Math.sin(t), z + d * .15)); } return new THREE.CatmullRomCurve3(p); };
+    const pts = (rx, ry) => { const p = []; for (let i = 0; i <= 56; i++) { const t = Math.PI * (1 - i / 56); p.push(new THREE.Vector3(rx * Math.cos(t), 3.2 + y0 + ry * Math.sin(t), z + d * .15)); } return new THREE.CatmullRomCurve3(p); };
     w.scene.add(new THREE.Mesh(new THREE.TubeGeometry(pts(1.82, 1.57), 56, .055, 8), M.gold));
     w.scene.add(new THREE.Mesh(new THREE.TubeGeometry(pts(1.95, 1.7), 56, .075, 8), M.ivory));
-    garland(w, z, d, M);
+    garland(w, z, d, M, y0);
   }
   // Signs sit higher, tucked under the vault crown so they follow the arch instead of floating below it.
-  if (front) plate(w, front, 0, 5.55, z - .17, Math.PI, M);
-  if (back) plate(w, back, 0, 5.55, z + .17, 0, M);
+  if (front) plate(w, front, 0, 5.55 + y0, z - .17, Math.PI, M);
+  if (back) plate(w, back, 0, 5.55 + y0, z + .17, 0, M);
 }
 
-export function welcomeSign(w, M, z, settings) {
+export function welcomeSign(w, M, z, settings, opts = {}) {
+  const { x = 0, y = 2.9, scale = 1.5 } = opts;
   const tex = labelTexture(1400, 820, (g, W, Hh) => {
     const bg = g.createLinearGradient(0, 0, W, Hh); bg.addColorStop(0, '#fef4fb'); bg.addColorStop(1, '#f5dcea'); g.fillStyle = bg; g.fillRect(0, 0, W, Hh);
     goldBorder(g, W, Hh); g.textAlign = 'center'; g.fillStyle = '#a06d8e'; g.font = '600 46px "DM Sans",sans-serif'; g.letterSpacing = '14px'; g.fillText('WELCOME TO OUR', W / 2, 150); g.fillText('WEDDING PHOTO GALLERY', W / 2, 220); g.letterSpacing = '0px';
@@ -340,37 +350,139 @@ export function welcomeSign(w, M, z, settings) {
     g.fillStyle = '#3a3128'; g.font = '500 150px "Noto Serif KR",serif'; g.fillText(settings.bride || '', W / 2, 610);
     g.fillStyle = '#7a6a55'; g.font = '400 42px "Noto Serif KR",serif'; g.fillText(`${settings.date || ''}`, W / 2, 695); g.fillText(`${settings.venue || ''}`, W / 2, 750);
   });
-  // Welcome sign enlarged to 1.5× (board, lettering and border scale together around the same centre).
-  const grp = new THREE.Group(); grp.position.set(0, 2.9, z + .14); grp.scale.setScalar(1.5); w.scene.add(grp);
+  // Welcome sign enlarged (default 1.5×; board, lettering and border scale together around the same centre).
+  const grp = new THREE.Group(); grp.position.set(x, y, z + .14); grp.scale.setScalar(scale); w.scene.add(grp);
   grp.add(new THREE.Mesh(new THREE.BoxGeometry(5.4, 3.3, .12), M.gold));
   const face = new THREE.Mesh(new THREE.PlaneGeometry(5.1, 3.0), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, color: new THREE.Color().setRGB(1.18, 1.18, 1.18) })); face.position.z = .07; grp.add(face);
 }
 
+// ---- 유리 볼트 + 아치 리브(2층 계단홀에서도 같은 단면을 쓴다) ----
+function addVault(w, M, centerZ, len, ribZs, y0 = 0) {
+  for (const z of ribZs) {
+    const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-4.8, H - .04 + y0, z), new THREE.Vector3(0, H + 2 + y0, z), new THREE.Vector3(4.8, H - .04 + y0, z));
+    const rib = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, .07, 8), M.ivory); w.scene.add(rib);
+    const line = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, .022, 6), M.ribGlow); line.position.y = -.07; w.scene.add(line);
+  }
+  w.scene.add(vault(centerZ, len, y0));
+}
+
+// 로비 뒤쪽 2층 계단홀(더블 하이트 아트리움): 앞쪽 절반은 기존 유리 볼트 천장, 뒤쪽은 2층 높이까지 트인 높은 홀.
+// 그래야 계단 상단과 2층 발코니가 1층 천장/볼트를 뚫지 않는다.
+function foyerStairwell(w, M) {
+  const b = (...a) => { const m = w.box(...a); m.castShadow = false; return m; };
+  const frontZ0 = -13.8; // 유리 볼트가 덮는 앞쪽 구간의 시작
+  b(12, .22, 12, M.floor, 0, -.12, -12);
+  for (const s of [-1, 1]) {
+    b(.16, H, 12, M.flatWall, s * 6, H / 2, -12); // 1층 좌우 벽
+    b(1.2, .12, 7.8, M.ivory, s * 5.4, H - .04, -9.9); // 천장 가장자리 띠(볼트 앞쪽 구간만)
+    const upH = FLOOR2_Y - .04;
+    b(.16, upH, frontZ0 + 18, M.flatWall, s * 6, H + upH / 2, (frontZ0 - 18) / 2); // 계단홀 위쪽 벽(5.6 → 11.96)
+  }
+  addVault(w, M, -9.9, 7.8, [-13.8, -11.1, -8.4], 0); // 1층 유리 볼트(앞쪽 절반 z=-13.8..-6)
+  addVault(w, M, -15.9, 4.2, [-13.8, -15.9], FLOOR2_Y); // 계단홀 위 2층 높이 유리 볼트(z=-18..-13.8)
+}
+
+// 두 점을 잇는 가느다란 금속 막대(난간살·핸드레일에 쓴다).
+function rod(w, a, b, r, mat, seg = 8) {
+  const dir = new THREE.Vector3().subVectors(b, a), len = dir.length();
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, seg), mat);
+  m.position.copy(a).addScaledVector(dir, .5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  m.castShadow = false; w.scene.add(m); return m;
+}
+
+// 대리석 부채꼴 디딤판 지오메트리. 각도 a는 +z에서 +x 쪽으로 잰다.
+function treadGeometry(rIn, rOut, a0, a1, thickness) {
+  const sh = new THREE.Shape(), P = (r, a) => [r * Math.sin(a), r * Math.cos(a)];
+  const [x0, z0] = P(rOut, a0), [x2, z2] = P(rIn, a1), [x3, z3] = P(rIn, a0);
+  sh.moveTo(x0, z0);
+  // 도형 좌표 (u,v) = (x,z). 반지름 r, 각도 a 인 점은 표준 각도 β = π/2 − a 위치.
+  sh.absarc(0, 0, rOut, Math.PI / 2 - a0, Math.PI / 2 - a1, true);
+  sh.lineTo(x2, z2); sh.absarc(0, 0, rIn, Math.PI / 2 - a1, Math.PI / 2 - a0, false); sh.lineTo(x3, z3); sh.closePath();
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: thickness, bevelEnabled: false, curveSegments: 10 });
+  geo.rotateX(Math.PI / 2); // (x,z) 평면 → 수평면, 압출은 아래로(윗면이 y=0)
+  return geo;
+}
+
+// 수평 난간(핸드레일 + 바닥 레일 + 세로 난간살).
+function railing(w, M, ax, az, bx, bz, floorY, h = 1.02) {
+  rod(w, new THREE.Vector3(ax, floorY + h, az), new THREE.Vector3(bx, floorY + h, bz), .03, M.gold, 10);
+  rod(w, new THREE.Vector3(ax, floorY + .06, az), new THREE.Vector3(bx, floorY + .06, bz), .022, M.gold, 8);
+  const len = Math.hypot(bx - ax, bz - az), n = Math.max(2, Math.round(len / .3));
+  for (let i = 0; i <= n; i++) { const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t; rod(w, new THREE.Vector3(x, floorY, z), new THREE.Vector3(x, floorY + h, z), .016, M.gold, 6); }
+}
+
+// 원형(나선형) 계단 + 2층 발코니. 배치·치수는 위 STAIR 상수와 정확히 같아야 보행 로직이 맞는다.
+export function buildStaircase(w, M) {
+  const { cx, cz, rIn, rOut, steps, rise, delta, sweep, a0, balconyFront, halfX } = STAIR;
+  // 중앙 기둥(브러시드 앤틱 골드) + 장식 링
+  const column = new THREE.Mesh(new THREE.CylinderGeometry(rIn - .07, rIn - .05, FLOOR2_Y, 36), M.gold);
+  column.position.set(cx, FLOOR2_Y / 2, cz); column.castShadow = true; column.receiveShadow = true; w.scene.add(column);
+  for (const y of [.08, 1.1, 2.15, 3.2, 4.3, 5.35, FLOOR2_Y - .07]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(rIn - .035, .03, 10, 40), M.gold); ring.rotation.x = Math.PI / 2; ring.position.set(cx, y, cz); w.scene.add(ring); }
+  // 대리석 디딤판 — 각 단은 다음 단과 살짝 겹치게 해 틈을 가린다.
+  for (let i = 0; i < steps; i++) {
+    const tread = new THREE.Mesh(treadGeometry(rIn, rOut, a0 + i * delta, a0 + (i + 1) * delta + .014, .07), M.marble);
+    tread.position.set(cx, (i + 1) * rise, cz); tread.castShadow = true; tread.receiveShadow = true; tread.name = `stair-tread-${i}`; w.scene.add(tread);
+  }
+  // 바깥쪽 골드 핸드레일(나선형) + 난간살 + 하단·상단 기둥
+  const railR = rOut - .12, railH = .95, pts = [];
+  for (let i = 0; i <= 120; i++) { const t = i / 120, a = a0 + t * sweep; pts.push(new THREE.Vector3(cx + railR * Math.sin(a), t * FLOOR2_Y + railH, cz + railR * Math.cos(a))); }
+  const rail = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 220, .034, 10), M.gold); rail.castShadow = false; w.scene.add(rail);
+  for (let i = 0; i < steps; i++) {
+    const a = a0 + (i + .82) * delta, x = cx + railR * Math.sin(a), z = cz + railR * Math.cos(a);
+    rod(w, new THREE.Vector3(x, (i + 1) * rise, z), new THREE.Vector3(x, ((i + .82) / steps) * FLOOR2_Y + railH, z), .014, M.gold, 6);
+  }
+  for (const [a, base] of [[a0, 0], [a0 + sweep, FLOOR2_Y]]) {
+    const x = cx + railR * Math.sin(a), z = cz + railR * Math.cos(a);
+    rod(w, new THREE.Vector3(x, base, z), new THREE.Vector3(x, base + railH + .16, z), .04, M.gold, 10);
+    const fin = new THREE.Mesh(new THREE.SphereGeometry(.075, 18, 14), M.gold); fin.position.set(x, base + railH + .23, z); w.scene.add(fin);
+  }
+  // 2층 발코니 슬래브: 직사각형(z -18..-16.5)에서 계단 상단 출구(오른쪽 반원 노치)만 빼낸 모양.
+  {
+    const xR = cx + Math.sqrt(Math.max(0, rOut * rOut - (balconyFront - cz) ** 2));
+    const sh = new THREE.Shape();
+    sh.moveTo(-halfX, -18); sh.lineTo(halfX, -18); sh.lineTo(halfX, balconyFront); sh.lineTo(xR, balconyFront);
+    sh.absarc(cx, cz, rOut, Math.atan2(balconyFront - cz, xR - cx), -Math.PI / 2, true); // 오른쪽 교점 → 뒤쪽(반지름 -z 방향)
+    sh.lineTo(cx, balconyFront); sh.lineTo(-halfX, balconyFront); sh.closePath();
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: .22, bevelEnabled: false, curveSegments: 24 });
+    geo.rotateX(Math.PI / 2);
+    const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 12, uv.getY(i) / 12); // 방 바닥과 같은 대리석 타일 크기
+    const slab = new THREE.Mesh(geo, M.floor); slab.position.set(0, FLOOR2_Y, 0); slab.castShadow = false; slab.receiveShadow = true; slab.name = 'floor2-balcony'; w.scene.add(slab);
+  }
+  railing(w, M, -halfX, balconyFront, cx, balconyFront, FLOOR2_Y); // 발코니 앞 난간(계단 출구 왼쪽까지)
+}
+
 export function buildShell(w, M, rooms, settings, secondSpace = null) {
   const pearlMat = new THREE.MeshStandardMaterial({ color: '#fff8e8', emissive: '#ffe5b0', emissiveIntensity: 1.6, roughness: .22 });
-  const n = rooms.length, secondRooms=secondSpace?.rooms||[],secondTitle={subtitle:`SPACE 02 · ${secondSpace?.title||'2번 공간'}`,name:secondSpace?.title||'2번 공간'},b = (...a) => { const m = w.box(...a); m.castShadow = false; return m; };
-  // Shared welcome foyer. When space 2 is enabled, its mirrored entrance portal replaces the rear welcome wall.
-  bay(w, M, -12, 12, [-2.2, 0, 2.2], false, true);
+  const n = rooms.length, secondRooms = secondSpace?.rooms || [], has2F = secondRooms.length > 0, b = (...a) => { const m = w.box(...a); m.castShadow = false; return m; };
   const title = { subtitle: '3D WEDDING PHOTO GALLERY', name: settings.title || '모두가 행복한 결혼식' };
-  if(secondRooms.length)portal(w,M,-18,title,secondTitle);
-  else {b(12,H,.2,M.plaster,0,H/2,-18.1);welcomeSign(w,M,-18,settings);}
+  const pearls = (zc, y0 = 0) => { for (const [x, y, rad] of [[0, 4.6, .2], [-.34, 4.1, .14], [.3, 3.85, .17]]) { const pearl = new THREE.Mesh(new THREE.SphereGeometry(rad, 20, 16), pearlMat); pearl.position.set(x, y + y0, zc); w.scene.add(pearl); const wire = new THREE.Mesh(new THREE.CylinderGeometry(.008, .008, H + .9 - y, 6), M.gold); wire.position.set(x, y + (H + .9 - y) / 2 + y0, zc); w.scene.add(wire); } };
+  if (has2F) {
+    // 1층 로비: 뒤쪽은 2층까지 트인 계단홀, 그 뒤로 원형 계단과 2층 발코니.
+    foyerStairwell(w, M);
+    b(12, FLOOR2_Y, .2, M.plaster, 0, FLOOR2_Y / 2, -18); // 웰컴 사인 벽(2층 바닥까지 이어지는 뒤쪽 벽)
+    welcomeSign(w, M, -18, settings, { x: -1.5, y: 2.8, scale: 1.16 }); // 계단이 사인을 가리지 않게 왼쪽으로 살짝 옮기고 축소
+    const secondTitle = { subtitle: '2F · SPACE 02', name: secondSpace?.title || '2층 공간' };
+    portal(w, M, -18, title, secondTitle, FLOOR2_Y); // 2층 입구 아치(뒤쪽 벽 위층)
+    buildStaircase(w, M);
+  } else {
+    // 2층 비활성: 기존 1층 로비(전체 유리 볼트)와 웰컴 사인 벽만.
+    bay(w, M, -12, 12, [-2.2, 0, 2.2], false, true);
+    b(12, H, .2, M.plaster, 0, H / 2, -18.1); welcomeSign(w, M, -18, settings);
+  }
   portal(w, M, -6, title, rooms[0]);
   for (let i = 0; i < n; i++) {
     const z = i * 12; bay(w, M, z, 12, [-5.5, -2.75, 0, 2.75, 5.5], true);
-    // Hanging pearl pendants from the center rib.
-    for (const [x, y, rad] of [[0, 4.6, .2], [-.34, 4.1, .14], [.3, 3.85, .17]]) {
-      const pearl = new THREE.Mesh(new THREE.SphereGeometry(rad, 20, 16), pearlMat); pearl.position.set(x, y, z); w.scene.add(pearl);
-      const wire = new THREE.Mesh(new THREE.CylinderGeometry(.008, .008, H + .9 - y, 6), M.gold); wire.position.set(x, y + (H + .9 - y) / 2, z); w.scene.add(wire);
-    }
+    pearls(z); // Hanging pearl pendants from the center rib.
     if (i < n - 1) portal(w, M, z + 6, rooms[i + 1], rooms[i]);
   }
   b(12, H, .2, M.plaster, 0, H / 2, n * 12 - 6);
-  if(secondRooms.length){
-    for(let i=0;i<secondRooms.length;i++){
-      const room=secondRooms[i],zc=-24-i*12;bay(w,M,zc,12,[-5.5,-2.75,0,2.75,5.5],true);
-      for(const [x,y,rad] of [[0,4.6,.2],[-.34,4.1,.14],[.3,3.85,.17]]){const pearl=new THREE.Mesh(new THREE.SphereGeometry(rad,20,16),pearlMat);pearl.position.set(x,y,zc);w.scene.add(pearl);const wire=new THREE.Mesh(new THREE.CylinderGeometry(.008,.008,H+.9-y,6),M.gold);wire.position.set(x,y+(H+.9-y)/2,zc);w.scene.add(wire);}
-      if(i<secondRooms.length-1)portal(w,M,zc-6,room,secondRooms[i+1]);
+  if (has2F) {
+    // 2층 전시관(2번 공간) 전체를 FLOOR2_Y 위로 올린다. 방 껍데기·진주 펜던트·포털·끝벽 모두 같은 y0.
+    for (let i = 0; i < secondRooms.length; i++) {
+      const room = secondRooms[i], zc = -24 - i * 12; bay(w, M, zc, 12, [-5.5, -2.75, 0, 2.75, 5.5], true, false, { y0: FLOOR2_Y });
+      pearls(zc, FLOOR2_Y);
+      if (i < secondRooms.length - 1) portal(w, M, zc - 6, room, secondRooms[i + 1], FLOOR2_Y);
     }
-    b(12,H,.2,M.plaster,0,H/2,-18-secondRooms.length*12);
+    b(12, H, .2, M.plaster, 0, H / 2 + FLOOR2_Y, -18 - secondRooms.length * 12);
   }
 }

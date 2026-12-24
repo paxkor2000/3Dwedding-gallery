@@ -341,18 +341,18 @@ const OBJETS = [rings, heart, bouquet, candelabra, cloche];
 
 export function buildObjets(w, M, rooms, collide, options = {}) {
   objMats(M);
-  const mirrored = options.spaceId === 'space2';
+  const mirrored = options.spaceId === 'space2', y0 = options.y0 || 0, floor = mirrored ? 'space2' : 'main';
   rooms.forEach((_, ri) => {
     for (const side of [-1, 1]) {
-      const sourceX = side * 3.55, sourceZ = ri * 12 + (side < 0 ? -2.35 : 2.35), x = mirrored ? -sourceX : sourceX, z = mirrored ? -24 - sourceZ : sourceZ, g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = side * -.35 + (mirrored ? Math.PI : 0); w.scene.add(g);
+      const sourceX = side * 3.55, sourceZ = ri * 12 + (side < 0 ? -2.35 : 2.35), x = mirrored ? -sourceX : sourceX, z = mirrored ? -24 - sourceZ : sourceZ, g = new THREE.Group(); g.position.set(x, y0, z); g.rotation.y = side * -.35 + (mirrored ? Math.PI : 0); w.scene.add(g);
       g.add(plinth(M)); g.add(OBJETS[(ri * 2 + (side < 0 ? 0 : 1)) % OBJETS.length](M, ri + 3));
-      shadowed(g); collide({ x, z, radius: .82 });
+      shadowed(g); collide({ x, z, radius: .82, floor });
       // Soft contact shadow on the marble floor.
-      const sh = new THREE.Mesh(new THREE.CircleGeometry(.95, 32), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false })); sh.rotation.x = -Math.PI / 2; sh.position.set(x, .006, z); w.scene.add(sh);
+      const sh = new THREE.Mesh(new THREE.CircleGeometry(.95, 32), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false })); sh.rotation.x = -Math.PI / 2; sh.position.set(x, .006 + y0, z); w.scene.add(sh);
     }
     // Tall floral urn near the wall.
     // Kept clear of the side-wall frames (x=±5.89) and the partition-wing frames (x=±4, z≈6): placed at x≈±2.7, z≈±4.3.
-    const ux = ri % 2 === 0 ? -2.7 : 2.7, uz = ri * 12 + (ri % 2 === 0 ? 4.3 : -4.3), u = new THREE.Group(); u.position.set(ux, 0, uz); w.scene.add(u);
+    const ux = ri % 2 === 0 ? -2.7 : 2.7, uz = ri * 12 + (ri % 2 === 0 ? 4.3 : -4.3), u = new THREE.Group(); u.position.set(ux, y0, uz); w.scene.add(u);
     {
       // Fluted pedestal urn with a rolled gold lip.
       const urnGeo = flute(new THREE.LatheGeometry([[0, 0], [.19, 0], [.275, .045], [.335, .16], [.325, .34], [.255, .53], [.165, .66], [.14, .73], [.185, .79], [.245, .855], [.275, .895], [.258, .915], [.22, .895], [.17, .82], [0, .80]].map(([rr, y]) => new THREE.Vector2(rr, y)), 56), 10, .045, .72, .9, .07);
@@ -366,8 +366,8 @@ export function buildObjets(w, M, rooms, collide, options = {}) {
       u.add(sprigs(new THREE.Vector3(0, .86, 0), 7, -.28, -.08, .3, .42, 42, .95));
       u.add(blossoms(M, r, new THREE.Vector3(0, 1.48, 0), .47, 36, true, ['#fff8f0', '#f7d0d2', '#e8a4ad', '#fbe6da', '#d98e9a']));
     }
-    shadowed(u); collide({ x: ux, z: uz, radius: .4 });
-    const ush = new THREE.Mesh(new THREE.CircleGeometry(.62, 28), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: .75 })); ush.rotation.x = -Math.PI / 2; ush.position.set(ux, .0065, uz); w.scene.add(ush);
+    shadowed(u); collide({ x: ux, z: uz, radius: .4, floor });
+    const ush = new THREE.Mesh(new THREE.CircleGeometry(.62, 28), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: .75 })); ush.rotation.x = -Math.PI / 2; ush.position.set(ux, .0065 + y0, uz); w.scene.add(ush);
   });
 }
 

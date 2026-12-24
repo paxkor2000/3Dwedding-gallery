@@ -36,11 +36,11 @@ export function createAmbient({ scene, isMobile = false } = {}) {
   group.add(spark);
   let sparkCursor = 0;
   // Emit one sparkle right behind the visitor's shoes (dx,dz = normalised walking direction).
-  function emitSparkle(x, z, dx, dz) {
+  function emitSparkle(x, z, dx, dz, floorY = 0) {
     const i = sparkCursor; sparkCursor = (sparkCursor + 1) % sparkN;
     const px = -dz, pz = dx, lateral = (Math.random() - .5) * .34, back = .24 + Math.random() * .14;
     sparkPos[i * 3] = x - dx * back + px * lateral;
-    sparkPos[i * 3 + 1] = .022 + Math.random() * .05;
+    sparkPos[i * 3 + 1] = floorY + .022 + Math.random() * .05;
     sparkPos[i * 3 + 2] = z - dz * back + pz * lateral;
     sparkVel[i * 3] = -dx * .16 + (Math.random() - .5) * .16;
     sparkVel[i * 3 + 1] = .13 + Math.random() * .22;

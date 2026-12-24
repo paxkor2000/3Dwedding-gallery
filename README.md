@@ -45,7 +45,8 @@
 ## 공개 관람 페이지 주요 기능
 
 - 인트로 화면(대표 사진 액자, 제목·소개 문구·커플 정보, 모바일 청첩장 링크) → "3D 갤러리 입장" → 조작 안내 → 3D 전시관
-- 1번 공간 ROOM 01~03 + FINAL ROOM(메시지룸·엔딩 크레디트), 입구 홀 대자보·16:9 액자, 2번 공간(대칭 배치)
+- 1층 공간(1F): 로비 + ROOM 01~03 + FINAL ROOM(메시지룸·엔딩 크레디트), 입구 홀 대자보·16:9 액자, 웰컴 사인 벽
+- 2층 공간(2F·`secondSpace`): 1층 로비 뒤쪽의 원형(나선형) 계단(대리석 디딤판·골드 난간)을 걸어 올라가 2층 상단 발코니 → 2층 입구 아치 → ROOM 01~04 + FINAL ROOM. 2층 바닥 높이 `FLOOR2_Y = 6.4`(로비 뒤쪽은 2층까지 트인 계단홀)
 - PC: WASD/방향키 이동, Shift 1.5배속, 마우스 드래그 시선, E/SPACE 사진·대자보 보기, 휠 확대
 - 모바일: 가상 조이스틱, 화면 드래그 시선, 사진 터치·핀치 줌·더블탭 1x↔2x, 안드로이드 뒤로가기로 모달 닫기
 - 사진은 `images.weserv.nl` 경유 WebP(긴 변 1600px, 품질 78)로 미리 불러오고, 실패 시 원본 URL로 대체합니다. Dropbox 공유 링크는 `dl.dropboxusercontent.com` 직접 링크로 변환해 사용합니다.
@@ -55,8 +56,8 @@
 ## 관리자 편집 항목
 
 - 기본 설정: 전시 제목, 인트로, 커플 정보, 예식 일시·장소, 대표 사진 URL, OG 설정, 이동 속도·카메라·캐릭터 크기, 배경 음악 URL·음량
-- 1번/2번 공간: ROOM 01~03·FINAL ROOM 이름·부제·소개, 사진 URL·제목·캡션·게시 여부·액자 위치(평면 선택 UI), 메시지룸 크레디트와 음악
-- 입구 관리: 좌·우 대자보 제목·본문, 입구 홀 좌·우 16:9 액자 이미지·제목·캡션 (2번 공간 대자보는 `2번 공간 > 대자보 설정`)
+- 1층/2층 공간: ROOM 01~03·FINAL ROOM 이름·부제·소개, 사진 URL·제목·캡션·게시 여부·액자 위치(평면 선택 UI), 메시지룸 크레디트와 음악. 2층 공간 탭의 `2층 공간 표시`를 끄면 원형 계단과 2층 전시관이 숨겨지고 웰컴 사인 벽만 표시됩니다
+- 입구 관리: 좌·우 대자보 제목·본문, 입구 홀 좌·우 16:9 액자 이미지·제목·캡션 (2층 공간 대자보는 `2층 공간 > 대자보 설정`)
 
 ## `content.json` 구조 개요
 
@@ -68,7 +69,7 @@
   "posters": [{ "id": "poster-welcome-left", "roomId": "welcome", "side": -1, "title": "", "body": "", "published": true }],
   "entranceFrames": [{ "id": "frame-welcome-left", "side": -1, "title": "", "caption": "", "imageUrl": "", "published": true }],
   "credits": { "title": "A MESSAGE TO YOU", "speed": 22, "showPause": true, "blocks": [{ "text": "…", "size": 15, "space": 44 }] },
-  "secondSpace": { "enabled": true, "title": "2번 공간", "rooms": [], "photos": [], "posters": [], "credits": { }, "creditsMusicUrl": "" }
+  "secondSpace": { "enabled": true, "title": "2층 공간", "rooms": [], "photos": [], "posters": [], "credits": { }, "creditsMusicUrl": "" }
 }
 ```
 
