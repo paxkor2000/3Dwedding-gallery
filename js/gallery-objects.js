@@ -341,10 +341,11 @@ const OBJETS = [rings, heart, bouquet, candelabra, cloche];
 
 export function buildObjets(w, M, rooms, collide, options = {}) {
   objMats(M);
-  const mirrored = options.spaceId === 'space2', y0 = options.y0 || 0, floor = mirrored ? 'space2' : 'main';
+  // 모든 층이 같은 +z 배치를 쓴다(y0 = floorY(level), floor = 층 id). 예전 2층의 -z 거울 반전은 없앴다.
+  const y0 = options.y0 || 0, floor = options.spaceId === 'space2' ? 'space2' : 'main';
   rooms.forEach((_, ri) => {
     for (const side of [-1, 1]) {
-      const sourceX = side * 3.55, sourceZ = ri * 12 + (side < 0 ? -2.35 : 2.35), x = mirrored ? -sourceX : sourceX, z = mirrored ? -24 - sourceZ : sourceZ, g = new THREE.Group(); g.position.set(x, y0, z); g.rotation.y = side * -.35 + (mirrored ? Math.PI : 0); w.scene.add(g);
+      const x = side * 3.55, z = ri * 12 + (side < 0 ? -2.35 : 2.35), g = new THREE.Group(); g.position.set(x, y0, z); g.rotation.y = side * -.35; w.scene.add(g);
       g.add(plinth(M)); g.add(OBJETS[(ri * 2 + (side < 0 ? 0 : 1)) % OBJETS.length](M, ri + 3));
       shadowed(g); collide({ x, z, radius: .82, floor });
       // Soft contact shadow on the marble floor.

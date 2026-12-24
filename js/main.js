@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { makeMaterials, makeEnvironment, skyTexture, buildShell, H as ROOM_H, FLOOR2_Y, STAIR } from './gallery-arch.js';
+import { makeMaterials, makeEnvironment, skyTexture, buildShell, H as ROOM_H, FLOOR_HEIGHT, floorY, STAIR } from './gallery-arch.js';
 import { buildObjets, blobTexture, animateObjetGlow } from './gallery-objects.js';
 import { createAmbient } from './gallery-ambient.js';
 import { createFrame, resizeFrame } from './gallery-frame.js';
@@ -33,9 +33,13 @@ const ROOM_DEFAULTS = [
   {id:'message-room',name:'당신에게 전하는 편지',subtitle:'FINAL ROOM · A MESSAGE TO YOU',description:'와주신 모든 분께 두 사람이 마음을 전합니다',center:36,accent:'#d2b875',published:true}
 ];
 const SECOND_SPACE_ROOMS=ROOM_DEFAULTS.map((room,i)=>({...room,id:`space2-${room.id}`,subtitle:`2F · ROOM 0${i+1}`}));
-const SECOND_SPACE_MIRROR_SUM=-24;
-const roomZ=(spaceId,index)=>spaceId==='space2'?SECOND_SPACE_MIRROR_SUM-index*12:index*12;
-const mirrorZ=z=>SECOND_SPACE_MIRROR_SUM-z;
+// 모든 층이 같은 +z 좌표계를 쓴다(수직 적층): 로비 z=-18…-6, ROOM i 중심 z=i*12, 끝벽 z=42.
+const roomZ=(spaceId,index)=>index*12;
+// 현재 렌더·활성화하는 층 목록(아래 → 위). 2층은 1층 바로 위에 같은 +z 방향으로 겹쳐 쌓인다.
+// 3·4층을 올릴 때는 여기에 항목 하나만 더하면 천장·계단·조명·충돌·카메라가 그대로 따라간다.
+function activeFloors(){const list=[{level:0,id:'main',rooms:content.rooms,title:{subtitle:'3D WEDDING PHOTO GALLERY',name:content.settings.title||'모두가 행복한 결혼식'}}];if(hasSecondFloor())list.push({level:1,id:'space2',rooms:content.secondSpace.rooms,title:{subtitle:'2F · SPACE 02',name:content.secondSpace.title||'2층 공간'}});return list;}
+const floorRooms=level=>{const f=activeFloors().find(x=>x.level===level);return f?f.rooms:content.rooms;};
+const floorsOfId=level=>{const f=activeFloors().find(x=>x.level===level);return f?f.id:'main';};
 function defaultCredits(){return {title:'A MESSAGE TO YOU',speed:22,showPause:true,blocks:[
  {text:'오늘 이 자리에 함께해 주셔서\n진심으로 고맙습니다.',size:16,space:44},
  {text:'처음 만난 날부터 오늘까지\n함께 쌓아온 모든 순간이\n저희에게는 큰 선물이었습니다.',size:15,space:44},
@@ -50,9 +54,10 @@ function normalizeCredits(value,fallback=defaultCredits()){
  const source=value||{},base=fallback||defaultCredits(),blocks=Array.isArray(source.blocks)?source.blocks:base.blocks;
  return {...base,...source,blocks:blocks.map(block=>({...block}))};
 }
-function locationForZ(z){return locationFor(z,false);}
-// 2층(반원 계단 위)은 같은 z 좌표라도 높이(floor)로 구분한다.
-function locationFor(z,on2F){const isSecond=Boolean(content.secondSpace?.enabled)&&on2F,rooms=isSecond?content.secondSpace.rooms:content.rooms,index=isSecond?THREE.MathUtils.clamp(Math.floor((-z-18)/12),0,rooms.length-1):THREE.MathUtils.clamp(Math.floor((z+6)/12),0,rooms.length-1);return {spaceId:isSecond?'space2':'main',rooms,index,room:rooms[index]||ROOM_DEFAULTS[index],inFinal:index===rooms.length-1&&(isSecond||z>-6)};}
+function locationForZ(z){return locationFor(z,0);}
+// 층(level: 0=1F, 1=2F, …)과 같은 +z 좌표로 방을 찾는다. 모든 층이 같은 방 배치(z=-6 입구 → 방 4개 → 끝벽 42)를 쓴다.
+function locationFor(z,level=0){const fl=activeFloors(),f=fl[Math.max(0,Math.min(fl.length-1,Number(level)||0))],rooms=f.rooms,index=THREE.MathUtils.clamp(Math.floor((z+6)/12),0,rooms.length-1);return {spaceId:f.id,level:f.level,rooms,index,room:rooms[index]||ROOM_DEFAULTS[index],inFinal:index===rooms.length-1};}
+const topLevel=()=>activeFloors().length-1;
 const TWO_PI=Math.PI*2;
 const hasSecondFloor=()=>Boolean(content.secondSpace?.enabled&&content.secondSpace.rooms?.length);
 // 계단 진행률 s → 세계 각도(라디안, +z에서 +x 쪽)
@@ -432,7 +437,7 @@ class MuseumWorld{
  constructor(container){
   this.container=container;this.scene=new THREE.Scene();this.scene.background=skyTexture();this.scene.fog=new THREE.Fog('#fbe9f3',28,80);this.obstacles=[];
   this.touch=isTouchUI();this.pixelRatioCap=this.touch?1.5:1.7;this.reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;this.camera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,.1,120);this.renderer=new THREE.WebGLRenderer({antialias:innerWidth>700,alpha:false});this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.pixelRatioCap));this.renderer.setSize(innerWidth,innerHeight);this.renderer.shadowMap.enabled=innerWidth>700;this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.045;container.appendChild(this.renderer.domElement);this.scene.environment=makeEnvironment(this.renderer);this.scene.environmentIntensity=.34;this.M=makeMaterials();{const maxAniso=Math.min(8,this.renderer.capabilities.getMaxAnisotropy());for(const m of Object.values(this.M))for(const k of ['map','roughnessMap','bumpMap']){const t=m[k];if(t){t.anisotropy=maxAniso;t.needsUpdate=true;}}}{const env=this.scene.environment,set=(m,i)=>{m.envMap=env;m.envMapIntensity=i;m.needsUpdate=true;};set(this.M.gold,1.85);set(this.M.floor,.5);set(this.M.marble,.65);set(this.M.porcelain,.8);set(this.M.champagne,1.0);}
-  this.clock=new THREE.Clock();this.keys={};this.yaw=0;this.pitch=-.06;this.drag=null;this.nearPhoto=null;this.photoMeshes=[];this.opened=false;this.helpOpen=true;this.creditsActive=false;this.creditsPaused=false;this.creditsStarted=false;this.creditsFrameTimer=0;this.creditOffset=0;this.creditLines=[];this.creditDisplays={};this.creditSpaceId='main';this.activeFinalSpace=null;this.touchVector={x:0,y:0};this.player={x:0,z:-9.8,y:0,floor:'1f'};this.stairS=null;this.dividerZs=[...Array.from({length:content.rooms.length},(_,i)=>(i-1)*12+6),...(content.secondSpace?.enabled?[-18,...Array.from({length:Math.max(0,content.secondSpace.rooms.length-1)},(_,i)=>-30-i*12)]:[])];this.animateId=0;this.photoTex=new THREE.TextureLoader();this.initLights();this.buildArchitecture();this.buildCharacter();this.initAmbient();this.initPostProcessing();this.bind();this.resize();this.loop();
+  this.clock=new THREE.Clock();this.keys={};this.yaw=0;this.pitch=-.06;this.drag=null;this.nearPhoto=null;this.photoMeshes=[];this.opened=false;this.helpOpen=true;this.creditsActive=false;this.creditsPaused=false;this.creditsStarted=false;this.creditsFrameTimer=0;this.creditOffset=0;this.creditLines=[];this.creditDisplays={};this.creditSpaceId='main';this.activeFinalSpace=null;this.touchVector={x:0,y:0};this.player={x:0,z:-9.8,y:0,level:0};this.stairS=null;this.stairBase=0;this.dividerZs=(()=>{const maxN=Math.max(...activeFloors().map(f=>f.rooms.length)),zs=[];for(let i=0;i<maxN;i++)zs.push((i-1)*12+6);return zs;})();this.animateId=0;this.photoTex=new THREE.TextureLoader();this.initLights();this.buildArchitecture();this.buildCharacter();this.initAmbient();this.initPostProcessing();this.bind();this.resize();this.loop();
  }
  createSkyTexture(){const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=512;const ctx=canvas.getContext('2d');const sky=ctx.createLinearGradient(0,0,0,512);sky.addColorStop(0,'#4c91d1');sky.addColorStop(.38,'#9dc9ed');sky.addColorStop(.72,'#e4f0f6');sky.addColorStop(1,'#f8f8f3');ctx.fillStyle=sky;ctx.fillRect(0,0,1024,512);for(let i=0;i<9;i++){const x=75+i*123,y=80+(i%3)*55,cloud=ctx.createRadialGradient(x,y,3,x,y,62);cloud.addColorStop(0,'rgba(255,255,255,.82)');cloud.addColorStop(.55,'rgba(255,255,255,.45)');cloud.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=cloud;ctx.fillRect(x-70,y-42,140,84);}const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.mapping=THREE.EquirectangularReflectionMapping;return texture;}
  initLights(){
@@ -442,10 +447,10 @@ class MuseumWorld{
   const sc=key.shadow.camera;sc.left=-9;sc.right=9;sc.top=9;sc.bottom=-9;sc.near=1;sc.far=100;
   key.shadow.bias=-.00035;key.shadow.normalBias=.024;key.shadow.radius=4;key.position.set(-6,13,-5);this.scene.add(key,key.target);this.keyLight=key;
   const rim=new THREE.DirectionalLight('#fff0e4',.48);rim.position.set(5,9,7);this.scene.add(rim,rim.target);this.rimLight=rim;
-  const lightRooms=[...content.rooms.map((_,i)=>({z:i*12,y:0})),...(content.secondSpace?.enabled?content.secondSpace.rooms.map((_,i)=>({z:-24-i*12,y:FLOOR2_Y})):[])];
+  const floors=activeFloors(),lightRooms=floors.flatMap(f=>f.rooms.map((_,i)=>({z:i*12,y:floorY(f.level)})));
   this.roomLights=[];for(const room of lightRooms)for(const x of [-2.6,2.6]){const l=new THREE.PointLight('#ffe4e6',7.6,16,2);l.position.set(x,4.3+room.y,room.z);l.userData.base=7.6;l.userData.phase=((room.z*.31+x*.7)%6.283);this.roomLights.push(l);this.scene.add(l);}
-  // 2층 계단홀·반원 계단과 2층 메자닌(발코니)을 부드럽게 비추는 따뜻한 보조 조명.
-  if(hasSecondFloor()){for(const [x,y,z,base] of [[0,4.2,STAIR.cz-0.5,4.2],[0,FLOOR2_Y+2.5,-15.0,6.5]]){const l=new THREE.PointLight('#ffe9dc',base,15,2);l.position.set(x,y,z);l.userData.base=base;l.userData.phase=x*.7+z*.3;this.roomLights.push(l);this.scene.add(l);}}
+  // 층마다 로비·계단홀을 부드럽게 비추는 따뜻한 보조 조명(1층은 위층이 덮어도 어둡지 않게, 2층은 천장까지 밝게).
+  for(const f of floors){const y0=floorY(f.level);for(const [x,y,z,base] of [[0,y0+4.2,STAIR.cz-0.5,4.2],[0,y0+4.4,-9.0,4.6]]){const l=new THREE.PointLight('#ffe9dc',base,15,2);l.position.set(x,y,z);l.userData.base=base;l.userData.phase=x*.7+z*.3;this.roomLights.push(l);this.scene.add(l);}}
  }
  initAmbient(){try{this.ambient=createAmbient({scene:this.scene,rooms:content.rooms,secondSpace:content.secondSpace?.enabled?content.secondSpace:null,isMobile:this.touch,reducedMotion:this.reducedMotion});}catch(err){console.warn('[ambient] disabled',err);this.ambient=null;}}
  initPostProcessing(){
@@ -465,9 +470,12 @@ class MuseumWorld{
  createStoneTexture(){const canvas=document.createElement('canvas');canvas.width=canvas.height=512;const ctx=canvas.getContext('2d');ctx.fillStyle='#c7c9ca';ctx.fillRect(0,0,512,512);let seed=9273;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};for(let i=0;i<7200;i++){const alpha=.018+rand()*.055;ctx.fillStyle=`rgba(${rand()>.5?255:45},${rand()>.5?255:45},${rand()>.5?255:45},${alpha})`;const size=1+rand()*2.5;ctx.fillRect(rand()*512,rand()*512,size,size);}ctx.strokeStyle='rgba(104,108,110,.17)';ctx.lineWidth=2;for(let i=1;i<4;i++){ctx.beginPath();ctx.moveTo(i*128,0);ctx.lineTo(i*128,512);ctx.stroke();ctx.beginPath();ctx.moveTo(0,i*128);ctx.lineTo(512,i*128);ctx.stroke();}const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;return tex;}
  createConcreteTexture(){const canvas=document.createElement('canvas');canvas.width=512;canvas.height=512;const ctx=canvas.getContext('2d');ctx.fillStyle='#e3e1dc';ctx.fillRect(0,0,512,512);let seed=4117;const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296;};for(let i=0;i<8500;i++){const shade=rand()>.5?255:105;ctx.fillStyle=`rgba(${shade},${shade},${shade-4},${.012+rand()*.05})`;ctx.fillRect(rand()*512,rand()*512,1+rand()*2,1+rand()*2);}ctx.strokeStyle='rgba(133,130,123,.17)';ctx.lineWidth=2;ctx.strokeRect(2,2,508,508);ctx.beginPath();ctx.moveTo(0,255);ctx.lineTo(512,255);ctx.moveTo(255,0);ctx.lineTo(255,512);ctx.stroke();const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;return tex;}
  buildArchitecture(){
-  // Premium gallery shell (marble floor, moldings, arched portals, glass vault), gilded frames, wedding objets.
-  const twinSpace=content.secondSpace?.enabled?content.secondSpace:null;
-  buildShell(this,this.M,content.rooms,content.settings,twinSpace);this.buildFrames('main');if(twinSpace)this.buildFrames('space2');this.buildPosters('main');if(twinSpace)this.buildPosters('space2');this.buildEntranceFrames();buildObjets(this,this.M,content.rooms,ob=>this.obstacles.push(ob));if(twinSpace)buildObjets(this,this.M,twinSpace.rooms,ob=>this.obstacles.push(ob),{spaceId:'space2',y0:FLOOR2_Y});this.buildSculptures('main');if(twinSpace)this.buildSculptures('space2');this.buildCreditsDisplay();
+  // Premium gallery shell (marble floor, moldings, arched portals, top-floor glass vault / covered-floor warm ceilings),
+  // gilded frames, notice boards, wedding objets — every active floor is built at its own floorY(level) with the same +z plan.
+  const floors=activeFloors();
+  buildShell(this,this.M,floors,content.settings);
+  for(const f of floors){const y0=floorY(f.level);this.buildFrames(f.id);this.buildPosters(f.id);buildObjets(this,this.M,f.rooms,ob=>this.obstacles.push(ob),{spaceId:f.id,level:f.level,y0});this.buildSculptures(f.id);}
+  this.buildEntranceFrames();this.buildCreditsDisplay();
  }
  buildArchitectureLegacy(){
   const floor=new THREE.MeshStandardMaterial({color:'#fff',map:this.createStoneTexture(),roughness:.36,metalness:.06}),wall=new THREE.MeshStandardMaterial({color:'#fff',map:this.createConcreteTexture(),roughness:.91}),ceilingMat=this.mat('#c3c5c7',.82),trim=this.mat('#c3c5c7',.62,.08),dark=this.mat('#9c9a94',.7),floorRunner=this.mat('#c3c5c7',.3,.08);
@@ -493,19 +501,20 @@ class MuseumWorld{
  makePortalName(dividerIndex,z,reverse){const destinationIndex=reverse?dividerIndex:dividerIndex+1,room=content.rooms[destinationIndex];if(!room)return;const canvas=document.createElement('canvas');canvas.width=640;canvas.height=160;const ctx=canvas.getContext('2d');ctx.fillStyle='#e8e4db';ctx.fillRect(0,0,640,160);ctx.strokeStyle='#a98b5d';ctx.lineWidth=4;ctx.strokeRect(9,9,622,142);ctx.fillStyle='#a9895d';ctx.font='600 19px sans-serif';ctx.textAlign='center';ctx.letterSpacing='5px';ctx.fillText((room.subtitle||'OUR STORY').toUpperCase(),320,58);ctx.letterSpacing='0px';ctx.fillStyle='#352f28';ctx.font='500 39px serif';ctx.fillText(room.name,320,112);const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;const board=new THREE.Mesh(new THREE.PlaneGeometry(3.48,.72),new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide,toneMapped:false}));board.position.set(0,3.91,z+(reverse ? 0.235 : -0.305));board.rotation.y=reverse?0:Math.PI;this.scene.add(board);}
  makeRoomPlaque(i,z){const room=content.rooms[i]||ROOM_DEFAULTS[i];const c=document.createElement('canvas');c.width=512;c.height=160;const g=c.getContext('2d');g.fillStyle='#f7f1e5';g.fillRect(0,0,512,160);g.strokeStyle='#c3a77c';g.lineWidth=3;g.strokeRect(8,8,496,144);g.fillStyle='#a5865c';g.font='600 21px sans-serif';g.textAlign='center';g.fillText((room.subtitle||'ROOM').toUpperCase(),256,58);g.fillStyle='#3b342b';g.font='500 34px serif';g.fillText(room.name,256,111);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;const mesh=new THREE.Mesh(new THREE.PlaneGeometry(2.25,.7),new THREE.MeshBasicMaterial({map:t}));mesh.position.set(0,3.15,z+4.4);this.scene.add(mesh);}
  buildFrames(spaceId='main'){
-  const isTwin=spaceId==='space2',galleryRooms=isTwin?content.secondSpace.rooms:content.rooms,photoList=isTwin?content.secondSpace.photos:content.photos,yOff=isTwin?FLOOR2_Y:0;
+  // 층 id('main'=1F, 'space2'=2F …)만으로 그 층의 방·사진을 1층과 똑같은 +z 배치로 그린다(yOff=floorY(level)).
+  const isTwin=spaceId==='space2',galleryRooms=isTwin?content.secondSpace.rooms:content.rooms,photoList=isTwin?content.secondSpace.photos:content.photos,yOff=floorY(isTwin?1:0);
   galleryRooms.forEach((room,ri)=>{
    if(room.published===false)return;
    const zc=roomZ(spaceId,ri),photos=photoList.filter(p=>p.roomId===room.id&&p.published!==false).sort((a,b)=>(a.order||0)-(b.order||0));
    const slots=[];
    // Four enlarged frames on each long gallery wall, evenly spaced.
-   for(const side of [-1,1])for(let slot=0;slot<4;slot++)slots.push({wall:'side',x:(isTwin?-side:side)*5.89,z:isTwin?mirrorZ(ri*12-3.6+slot*2.4):ri*12-3.6+slot*2.4,side,slot,rotation:(side===-1?Math.PI/2:-Math.PI/2)+(isTwin?Math.PI:0)});
+   for(const side of [-1,1])for(let slot=0;slot<4;slot++)slots.push({wall:'side',x:side*5.89,z:ri*12-3.6+slot*2.4,side,slot,rotation:side===-1?Math.PI/2:-Math.PI/2});
    // Each room has two rear-divider wing frames facing into that room. FINAL ROOM previously omitted these two slots.
    const isFinalRoom=ri===galleryRooms.length-1;
    for(const side of [-1,1]){
-    if(!isFinalRoom)slots.push(isTwin?{wall:'partition-front',x:-side*4,z:zc-5.83,side,slot:0,rotation:0}:{wall:'partition-front',x:side*4,z:zc+5.83,side,slot:0,rotation:Math.PI});
-    // Keep the same placement semantics in the mirrored room: "back" means the entry-side partition.
-    slots.push(isTwin?{wall:'partition-back',x:-side*4,z:zc+5.83,side,slot:0,rotation:Math.PI}:{wall:'partition-back',x:side*4,z:zc-5.83,side,slot:0,rotation:0});
+    if(!isFinalRoom)slots.push({wall:'partition-front',x:side*4,z:zc+5.83,side,slot:0,rotation:Math.PI});
+    // "back" means the entry-side partition (faces +z into this room).
+    slots.push({wall:'partition-back',x:side*4,z:zc-5.83,side,slot:0,rotation:0});
    }
    // Placement: a photo can pin itself to one wall spot (wall + side + slot); pinned photos take their spot first.
    // Unpinned photos ("자동 배치" or older entries) fill the remaining free spots of their wall type, in list order.
@@ -529,7 +538,7 @@ class MuseumWorld{
     const photo=assignedBySpot.get(spot)||{id:`placeholder-${room.id}-${spot.wall}-${j}`,roomId:room.id,wall:spot.wall,title:'사진을 등록해 주세요',caption:'관리자에서 사진과 이야기를 추가할 수 있습니다.',placeholder:true,published:true};
     const portrait=j%3===1,w=portrait?1.24:1.62,h=portrait?1.58:1.28,centerY=2.42-(spot.slot%2)*.12+yOff;
     const fr=createFrame(this.M,w,h,placeholderTexture(room.name,j)),group=fr.group,image=fr.image,highlight=fr.highlight;group.position.set(spot.x,centerY,spot.z);group.rotation.y=spot.rotation;this.scene.add(group);if(fr.floorPool)fr.floorPool.position.y=.016-centerY;
-    const partitionOffset=spot.wall==='partition-front'?(isTwin?.16:-.16):spot.wall==='partition-back'?(isTwin?-.16:.16):-spot.side*.15;const anchorPosition=new THREE.Vector3(spot.x,centerY,spot.z+partitionOffset);
+    const partitionOffset=spot.wall==='partition-front'?-.16:spot.wall==='partition-back'?.16:-spot.side*.15;const anchorPosition=new THREE.Vector3(spot.x,centerY,spot.z+partitionOffset);
     // Partition frames sit on the room side of their wall, so the anchor offset points into the room in both cases.
     const anchor=new THREE.Object3D();anchor.position.copy(anchorPosition);this.scene.add(anchor);
     const item={data:photo,group,image,highlight,anchor,frame:fr,position:anchorPosition,width:w,height:h,roomIndex:ri,spaceId};this.photoMeshes.push(item);
@@ -539,14 +548,14 @@ class MuseumWorld{
   });
  }
  buildPosters(spaceId='main'){
-  const isTwin=spaceId==='space2',posters=isTwin?content.secondSpace.posters:content.posters,yOff=isTwin?FLOOR2_Y:0,baseY=POSTER_Y+yOff;
-  // Each foyer end has its own pair of notice boards: the foyer pair beside ROOM 01's portal (1F), and the 2F pair on the balcony wall beside the 2F portal.
+  // 대자보는 모든 층의 로비 끝, 포털(z=-6) 좌우 가벽에 걸린다: 1F는 ROOM 01 입구, 2F는 2F 포털 입구. z=-6.15, 로비 쪽(-z)을 향한다.
+  const isTwin=spaceId==='space2',posters=isTwin?content.secondSpace.posters:content.posters,yOff=floorY(isTwin?1:0),baseY=POSTER_Y+yOff;
   for(const side of POSTER_SIDES){
    const entry=posters.find(p=>Number(p.side)===side)||{};
    if(entry.published===false)continue;
    const title=String(entry.title||'').trim(),body=String(entry.body||'').trim(),data={title:title||'대자보',body:body||'내용을 준비하고 있어요',placeholder:!title&&!body};
-   const x=(isTwin?-side:side)*3.9,z=isTwin?-17.85:-6.15,faceOffset=isTwin?1:-1,board=createPosterBoard(this.M,data);
-   board.group.position.set(x,baseY,z);board.group.rotation.y=isTwin?0:Math.PI;this.scene.add(board.group);
+   const x=side*3.9,z=-6.15,faceOffset=-1,board=createPosterBoard(this.M,data);
+   board.group.position.set(x,baseY,z);board.group.rotation.y=Math.PI;this.scene.add(board.group);
    const spot=new THREE.SpotLight('#fff3e6',14,6,Math.PI/9,.7,1.6);spot.position.set(x,baseY+1.9,z+faceOffset*.9);spot.target.position.set(x,baseY,z);spot.castShadow=false;this.scene.add(spot,spot.target);
    const item={kind:'poster',data,group:board.group,image:board.image,highlight:board.highlight,frame:board.frame,position:new THREE.Vector3(x,baseY,z+faceOffset*.7),width:POSTER_W,height:POSTER_H,roomIndex:0,spaceId:isTwin?'space2':'main'};
    this.photoMeshes.push(item);document.fonts?.ready.then(()=>setPosterText(item,data));
@@ -581,7 +590,7 @@ class MuseumWorld{
   // keeping a second pedestal at the same spot buried the objets, so only the planters below are added here.
   // A few leafy planters soften the stone-and-concrete gallery without narrowing the central route.
   for(let roomIndex=0;roomIndex<galleryRooms.length;roomIndex++){
-   const yOff=isTwin?FLOOR2_Y:0,sourceX=roomIndex%2===0?-4.75:4.75,sourceZ=roomIndex*12+(roomIndex%2===0?3.1:-3.1),x=isTwin?-sourceX:sourceX,z=isTwin?mirrorZ(sourceZ):sourceZ,pot=new THREE.Group();pot.position.set(x,yOff,z);this.scene.add(pot);
+   const yOff=floorY(isTwin?1:0),x=roomIndex%2===0?-4.75:4.75,z=roomIndex*12+(roomIndex%2===0?3.1:-3.1),pot=new THREE.Group();pot.position.set(x,yOff,z);this.scene.add(pot);
    const clay=this.mat('#b58c68',.78),green=this.mat('#667d61',.82);const bowl=new THREE.Mesh(new THREE.CylinderGeometry(.34,.25,.48,12),clay);bowl.position.y=.24;pot.add(bowl);
    for(let n=0;n<5;n++){const leaf=new THREE.Mesh(new THREE.SphereGeometry(.17,12,10),green);const angle=n*Math.PI*2/5;leaf.position.set(Math.cos(angle)*.22,.66+(n%2)*.12,Math.sin(angle)*.22);leaf.scale.set(.55,1.9,.48);leaf.rotation.z=Math.cos(angle)*.34;leaf.rotation.y=angle;pot.add(leaf);}
    this.obstacles.push({x,z,radius:.48,floor:isTwin?'space2':'main'});
@@ -591,7 +600,7 @@ class MuseumWorld{
   const width=1200,height=840,brass=this.M.gold,dark=this.mat('#211c17',.55,.12),spaces=[{id:'main',rooms:content.rooms},{id:'space2',rooms:content.secondSpace?.enabled?content.secondSpace.rooms:null}].filter(item=>item.rooms);
   for(const space of spaces){
    const canvas=document.createElement('canvas');canvas.width=width;canvas.height=height;const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
-   const group=new THREE.Group(),sourceZ=space.rooms.length*12-6.03;group.position.set(0,2.75+(space.id==='space2'?FLOOR2_Y:0),space.id==='space2'?mirrorZ(sourceZ):sourceZ);group.rotation.y=space.id==='space2'?0:Math.PI;this.scene.add(group);
+   const group=new THREE.Group(),endZ=space.rooms.length*12-6.03;group.position.set(0,2.75+floorY(space.id==='space2'?1:0),endZ);group.rotation.y=Math.PI;this.scene.add(group); // 모든 층의 끝벽(z=42)에 같은 자리, 방문자를 향해(-z)
    const frame=new THREE.Mesh(new THREE.BoxGeometry(6.05,4.12,.18),brass);group.add(frame);for(const [fw,fh,fz] of [[6.3,4.37,-.02],[6.55,4.62,-.06]]){const outer=new THREE.Mesh(new THREE.BoxGeometry(fw,fh,.1),this.M.ivory);outer.position.z=fz;group.add(outer);}
    const backing=new THREE.Mesh(new THREE.BoxGeometry(5.82,3.89,.06),dark);backing.position.z=.115;group.add(backing);
    const screen=new THREE.Mesh(new THREE.PlaneGeometry(5.62,3.69),new THREE.MeshBasicMaterial({map:texture,side:THREE.DoubleSide,toneMapped:false}));screen.position.z=.16;group.add(screen);
@@ -713,68 +722,67 @@ class MuseumWorld{
  tapPhoto(clientX,clientY){if(!isTouchUI())return;const rect=this.renderer.domElement.getBoundingClientRect();const pointer=new THREE.Vector2((clientX-rect.left)/rect.width*2-1,-((clientY-rect.top)/rect.height)*2+1),ray=new THREE.Raycaster();ray.setFromCamera(pointer,this.camera);const hits=ray.intersectObjects(this.photoMeshes.map(i=>i.image),false);if(hits.length){const found=this.photoMeshes.find(i=>i.image===hits[0].object);if(found&&this.nearPhoto===found)this.openPhoto(found);}}
  resize(){if(!this.renderer)return;this.camera.aspect=innerWidth/innerHeight;this.camera.fov=cameraFovFor();this.camera.updateProjectionMatrix();const pr=Math.min(devicePixelRatio,this.pixelRatioCap||1.7);this.renderer.setPixelRatio(pr);this.renderer.setSize(innerWidth,innerHeight);if(this.composer){this.composer.setPixelRatio(pr);this.composer.setSize(innerWidth,innerHeight);if(this.bloomPass&&this.touch)this.bloomPass.setSize(Math.max(2,Math.round(innerWidth*pr*.5)),Math.max(2,Math.round(innerHeight*pr*.5)));}}
  stairPolar(x,z){const dx=x-STAIR.cx,dz=z-STAIR.cz;let p=Math.atan2(dx,dz);if(p<0)p+=TWO_PI;return {r:Math.hypot(dx,dz),p};}
- stairRad(a){return THREE.MathUtils.clamp((STAIR.a0-a)/Math.PI,0,1)*FLOOR2_Y;} // 그 각도의 계단 높이(연속)
- on2FMezz(x,z){if(!(z<=STAIR.cz-.26&&z>=-18.02&&Math.abs(x)<=5.22))return false;const pol=this.stairPolar(x,z);if(pol.r>=STAIR.rOut+STAIR.wallT+.30)return true;return pol.p>=Math.PI/2-.06&&pol.p<=Math.PI/2+STAIR.topOpen+.12;}
- cameraFree(x,y,z){if(!hasSecondFloor())return true;if(z>STAIR.cz-.02&&y>FLOOR2_Y-.3)return false;if(y>=FLOOR2_Y+.12)return true;if(z>STAIR.cz+.05)return true;const pol=this.stairPolar(x,z),r=pol.r;
-  // 방문자가 웰(반원형으로 트인 중앙 공간) 안에 있으면 카메라도 웰 안이나 앞쪽에 머문다(곡면 벽 너머로 넘어가지 않게).
-  if(this.player.floor!=='2f'&&this.stairS==null&&this.player.z<=STAIR.cz+.02&&this.stairPolar(this.player.x,this.player.z).r<=STAIR.rIn-STAIR.wallT-.2&&r>STAIR.rIn-STAIR.wallT-.15)return false;
-  if(r<=STAIR.rIn-STAIR.wallT-.12)return true;if(r>=STAIR.rOut+STAIR.wallT+.2)return true;return y>=this.stairRad(pol.p)+STAIR.wallH+.15;}
+ // 그 각도의 계단 높이(연속) — 계단이 시작하는 층(base) 기준 높이. 절대 높이는 floorY(base)+stairRad(a).
+ stairRad(a){return THREE.MathUtils.clamp((STAIR.a0-a)/Math.PI,0,1)*FLOOR_HEIGHT;}
+ cameraFree(x,y,z){if(!hasSecondFloor())return true;const {cz,rIn,rOut,wallT,wallH}=STAIR;if(z>=cz+.05)return true;const pol=this.stairPolar(x,z),r=pol.r;
+  // 방문자가 1층 웰(반원형으로 트인 중앙 공간) 안에 있으면 카메라도 웰 안이나 앞쪽에 머문다(곡면 벽 너머로 넘어가지 않게).
+  if(this.stairS==null&&this.player.level===0&&this.player.z<=cz+.02&&this.stairPolar(this.player.x,this.player.z).r<=rIn-wallT-.2&&r>rIn-wallT-.15)return false;
+  if(r<=rIn-wallT-.12)return true; // 웰 안: 층을 통째로 트인 원형 아트리움이라 항상 열림
+  if(r>=rOut+wallT+.22)return true; // 바깥 난간벽 밖(로비 뒤쪽·발코니)
+  // 위층 로비 바닥 가장자리와 아크 난간(각 층 바닥 +1.02) 부근: 난간 위로 충분히 높지 않으면 막는다.
+  for(const f of activeFloors()){if(f.level>=1&&y>floorY(f.level)-.6&&y<floorY(f.level)+1.2&&r>=rOut-.16&&r<=rOut+wallT+.22)return false;}
+  // 계단 고리(rIn…rOut) 안: 카메라 발밑에 있는 계단들의 곡면 난간벽 위로 충분히 높아야 통과한다.
+  let top=-1e9;for(const f of activeFloors()){if(f.level<topLevel()&&floorY(f.level)<y)top=Math.max(top,floorY(f.level)+this.stairRad(pol.p)+wallH);}
+  return y>=top+.15;}
  updateMovement(dt){if(this.opened||this.helpOpen)return;const k=this.keys,forward=(k.w||k.arrowup?1:0)-(k.s||k.arrowdown?1:0)+(-this.touchVector.y),strafe=(k.d||k.arrowright?1:0)-(k.a||k.arrowleft?1:0)+(this.touchVector.x);let f=forward,r=strafe;const n=Math.hypot(f,r);if(n>1){f/=n;r/=n;}const baseSpeed=Number(content.settings.moveSpeed)||3.4,speed=baseSpeed*(k.shift?1.5:1);const dx=(Math.sin(this.yaw)*f-Math.cos(this.yaw)*r)*speed*dt,dz=(Math.cos(this.yaw)*f+Math.sin(this.yaw)*r)*speed*dt;
-  const oldX=this.player.x,oldZ=this.player.z,has2F=hasSecondFloor();
+  const oldX=this.player.x,oldZ=this.player.z,has2F=hasSecondFloor(),maxLevel=topLevel();
   // Collision at each room threshold: only the broad central doorway is passable.
   // Divider walls: keep the same clearance as the side walls (side inner face x≈5.92 vs. camera clamp x=5.3 ⇒ ≈0.62 m),
   // measured from the wall face to the character's centre, so the body never clips into a divider.
-  const WALL_CLEARANCE=.62,WALL_HALF=.13,WALL_BAND=WALL_HALF+WALL_CLEARANCE,mainMaxZ=(content.rooms.length-1)*12+5.4,mainMinZ=has2F?-17.25:-17.5;
+  const WALL_CLEARANCE=.62,WALL_HALF=.13,WALL_BAND=WALL_HALF+WALL_CLEARANCE;
   const dividerBlocked=(x,z)=>{if(Math.abs(x)<=1.72)return false;for(const wallZ of this.dividerZs){if(Math.abs(z-wallZ)<WALL_BAND)return true;}return false;};
   const obstacleHit=(x,z,floor)=>this.obstacles.some(ob=>(ob.floor||'main')===floor&&Math.hypot(x-ob.x,z-ob.z)<ob.radius+.38);
   const slide=(nx,nz,blocked)=>{if(!blocked(nx,nz))return [nx,nz];const canSlideX=!blocked(nx,oldZ),canSlideZ=!blocked(oldX,nz);if(canSlideX)return [nx,oldZ];if(canSlideZ)return [oldX,nz];return [oldX,oldZ];};
+  // 반원 계단: 각도(진행률 s)가 곧 위치다. s=0 입구(왼쪽 앞) → s=steps 상단 출구(오른쪽 앞, z=cz 지름선).
+  // 상단 출구는 계단 전체 폭(rIn..rOut = 1.8m)이 활짝 열려 z=cz를 앞쪽(+z)으로 넘어가면 위층 로비 바닥으로 곧장 걸어 나간다.
+  const toRing=(s,r)=>{const a=stairAngleFor(s),rr=THREE.MathUtils.clamp(r,STAIR.rIn+.34,STAIR.rOut-.31);this.player.x=STAIR.cx+rr*Math.sin(a);this.player.z=STAIR.cz+rr*Math.cos(a);};
   const nx0=oldX+dx,nz0=oldZ+dz;
-  if(has2F&&this.stairS!=null){
-   // ---- 반원 계단 위: 위치의 각도가 곧 오르내리는 진행률(stairS)이 된다 ----
-   const pol=this.stairPolar(nx0,nz0);let radius=pol.r;
-   if(pol.r>STAIR.rOut-.03){
-    // 바깥쪽 난간 너머로 나가려 하면: 상단은 2층 메자닌(발코니)으로, 하단은 1층 로비로 이어진다.
-    if(this.stairS>=STAIR.steps-2.5&&nz0<=STAIR.cz-.05&&this.on2FMezz(nx0,nz0)){this.stairS=null;this.player.floor='2f';this.player.x=THREE.MathUtils.clamp(nx0,-5.22,5.22);this.player.z=nz0;}
-    else if(this.stairS<=2.5&&pol.r>=STAIR.rOut+STAIR.wallT+.30&&nz0>=mainMinZ&&Math.abs(nx0)<=5.22){this.stairS=null;this.player.floor='1f';this.player.x=THREE.MathUtils.clamp(nx0,-5.22,5.22);this.player.z=nz0;}
-    else radius=STAIR.rOut-.31;
-   }
-   if(this.stairS!=null&&this.stairS<=2.5&&nz0>STAIR.cz-.04&&Math.abs(nx0)<=5.22){
-    // 하단 입구에서 앞쪽 로비로 걸어 나가면 계단을 벗어난다.
-    this.stairS=null;this.player.floor='1f';this.player.x=THREE.MathUtils.clamp(nx0,-5.22,5.22);this.player.z=nz0;
-   }
-   if(this.stairS!=null){
-    radius=THREE.MathUtils.clamp(radius,STAIR.rIn+.34,STAIR.rOut-.31);
-    // Wrap the physical angle onto the half-turn (candidates across the ±π seam), picking the one nearest the current progress.
+  if(this.stairS!=null){
+   // ---- 반원 계단 위 (stairBase 층 → stairBase+1 층) ----
+   const B=this.stairBase||0,pol=this.stairPolar(nx0,nz0);
+   if(this.stairS>=STAIR.steps-1.25&&nz0>=STAIR.cz+.02&&Math.abs(nx0-STAIR.cx)<=STAIR.rOut+.2){this.stairS=null;this.player.level=Math.min(B+1,maxLevel);this.player.x=THREE.MathUtils.clamp(nx0,-5.22,5.22);this.player.z=nz0;} // 상단 출구: 전체 폭이 열려 위층 로비로
+   else if(this.stairS<=2.5&&nz0>=STAIR.cz-.04){this.stairS=null;this.player.level=B;this.player.x=THREE.MathUtils.clamp(nx0,-5.22,5.22);this.player.z=nz0;} // 하단 입구에서 앞쪽 로비로 걸어 나가면 계단을 벗어난다
+   else{
+    // 반지름을 계단 폭 안으로 묶고, 반원(±π 이음매)을 가로질러도 현재 진행률에 가장 가까운 후보를 고른다.
+    const radius=THREE.MathUtils.clamp(pol.r,STAIR.rIn+.34,STAIR.rOut-.31);
     let best=this.stairS,bestD=1e9;for(const m of [-1,0,1]){const s=(pol.p-STAIR.a0+m*TWO_PI)/STAIR.delta;if(s<-2||s>STAIR.steps+2)continue;const d=Math.abs(s-this.stairS);if(d<bestD){bestD=d;best=s;}}
     this.stairS=THREE.MathUtils.clamp(best,0,STAIR.steps);
     const a=stairAngleFor(this.stairS);this.player.x=STAIR.cx+radius*Math.sin(a);this.player.z=STAIR.cz+radius*Math.cos(a);
    }
-  }else if(this.player.floor==='2f'&&has2F){
-   // ---- 2층(전시실 + 메자닌 발코니) ----
-   const nextX=THREE.MathUtils.clamp(nx0,-5.22,5.22),nextZ=THREE.MathUtils.clamp(nz0,-18-content.secondSpace.rooms.length*12+.5,STAIR.cz-.26),pol=this.stairPolar(nextX,nextZ);
-   if(nextZ<=STAIR.cz-.05&&pol.p>=Math.PI/2-.06&&pol.p<=Math.PI/2+STAIR.topOpen+.12&&pol.r<STAIR.rOut-.02){
-    // 상단 출구: 2층 메자닌에서 반원 계단 상단 디딤판으로 전환
-    this.stairS=THREE.MathUtils.clamp((pol.p-STAIR.a0)/STAIR.delta,0,STAIR.steps);
-    const a=stairAngleFor(this.stairS),rr=THREE.MathUtils.clamp(pol.r,STAIR.rIn+.34,STAIR.rOut-.31);this.player.x=STAIR.cx+rr*Math.sin(a);this.player.z=STAIR.cz+rr*Math.cos(a);
-   }else{
-    const [mx,mz]=slide(nextX,nextZ,(x,z)=>dividerBlocked(x,z)||obstacleHit(x,z,'space2')||(z>-18&&!this.on2FMezz(x,z)));this.player.x=mx;this.player.z=mz;
-   }
   }else{
-   // ---- 1층(로비 + 전시실) ----
-   const nextX=THREE.MathUtils.clamp(nx0,-5.22,5.22),nextZ=THREE.MathUtils.clamp(nz0,mainMinZ,mainMaxZ),pol=this.stairPolar(nextX,nextZ);
-   const entry=has2F&&nextZ<=STAIR.cz+.02&&pol.r<STAIR.rOut+.02&&pol.r>STAIR.rIn-.02&&pol.p>=STAIR.a0-.3&&pol.p<=STAIR.a0+.12;
-   if(entry){
-    // 반원 계단 하단 입구(왼쪽 앞): 계단으로 전환(첫 디딤판 앞쪽)
-    this.stairS=THREE.MathUtils.clamp((pol.p-STAIR.a0)/STAIR.delta,0,STAIR.steps);
-    const a=stairAngleFor(this.stairS),rr=THREE.MathUtils.clamp(pol.r,STAIR.rIn+.34,STAIR.rOut-.31);this.player.x=STAIR.cx+rr*Math.sin(a);this.player.z=STAIR.cz+rr*Math.cos(a);
-   }else{
-    const [mx,mz]=slide(nextX,nextZ,(x,z)=>{if(dividerBlocked(x,z)||obstacleHit(x,z,'main'))return true;if(!has2F||z>STAIR.cz+.02)return false;const q=this.stairPolar(x,z);return q.r<STAIR.rOut+STAIR.wallT+.30&&q.r>STAIR.rIn-STAIR.wallT-.32;});
-    this.player.x=mx;this.player.z=mz;
+   // ---- 층 바닥(level): 로비 z=-18…-6 + 전시실 z=-6…42. 모든 층이 같은 +z 배치를 쓴다 ----
+   const level=this.player.level,rooms=floorRooms(level),fid=floorsOfId(level),maxZ=(rooms.length-1)*12+5.4,minZ=has2F?-17.25:-17.5;
+   const nextX=THREE.MathUtils.clamp(nx0,-5.22,5.22),nextZ=THREE.MathUtils.clamp(nz0,minZ,maxZ),pol=this.stairPolar(nextX,nextZ);
+   // 위층 계단 입구(지름선 왼쪽 끝): 아래층에서 올라가는 계단으로 전환.
+   const entryUp=has2F&&level<maxLevel&&nextZ<=STAIR.cz+.02&&pol.r<STAIR.rOut+.02&&pol.r>STAIR.rIn-.02&&pol.p>=STAIR.a0-.3&&pol.p<=STAIR.a0+.12;
+   // 아래층 계단의 상단 출구(지름선 오른쪽 끝): 위층에서 뒤쪽(-z)으로 들어가 내려간다.
+   const entryDown=has2F&&level>0&&nextZ<=STAIR.cz+.02&&pol.r<STAIR.rOut+.02&&pol.r>STAIR.rIn-.02&&pol.p>=Math.PI/2-.06&&pol.p<=Math.PI/2+.42;
+   if(entryUp){this.stairBase=level;this.stairS=THREE.MathUtils.clamp((pol.p-STAIR.a0)/STAIR.delta,0,STAIR.steps);toRing(this.stairS,pol.r);}
+   else if(entryDown){this.stairBase=level-1;this.stairS=THREE.MathUtils.clamp((pol.p-STAIR.a0)/STAIR.delta,0,STAIR.steps);toRing(this.stairS,pol.r);}
+   else{
+    const blocked=(x,z)=>{
+     if(dividerBlocked(x,z)||obstacleHit(x,z,fid))return true;
+     if(!has2F||z>STAIR.cz+.02)return false;
+     const q=this.stairPolar(x,z);
+     if(level===0)return q.r<STAIR.rOut+STAIR.wallT+.30&&q.r>STAIR.rIn-STAIR.wallT-.32; // 1층: 계단 곡면 난간벽 통과 금지(웰·뒤쪽 통로는 열림)
+     return q.r<STAIR.rOut+STAIR.wallT+.30; // 2층 이상: 반원 계단 구멍(웰 포함)으로 떨어지지 않게
+    };
+    const [mx,mz]=slide(nextX,nextZ,blocked);this.player.x=mx;this.player.z=mz;
    }
   }
-  // 바닥 높이: 계단 위에서는 현재 디딤판 윗면, 평지에서는 층 높이. 부드럽게 따라간다.
-  let targetY=this.player.floor==='2f'?FLOOR2_Y:0;
-  if(has2F&&this.stairS!=null)targetY=Math.min(FLOOR2_Y,(Math.floor(Math.min(this.stairS,STAIR.steps-1e-4))+1)*STAIR.rise);
+  // 바닥 높이: 계단 위에서는 현재 디딤판 윗면, 평지에서는 층 높이 floorY(level). 부드럽게 따라간다.
+  let targetY=floorY(this.player.level);
+  if(this.stairS!=null){const B=this.stairBase||0;targetY=Math.min(floorY(B+1),floorY(B)+(Math.floor(Math.min(this.stairS,STAIR.steps-1e-4))+1)*STAIR.rise);}
   this.player.y+=(targetY-this.player.y)*(1-Math.exp(-16*dt));
   // Keep the rendered avatar anchored to the same world position as the camera-follow movement state.
   this.character.position.set(this.player.x,this.player.y,this.player.z);if(this.keyLight){this.keyLight.target.position.set(this.player.x,this.player.y,this.player.z);this.keyLight.position.set(this.player.x-6,this.player.y+13,this.player.z-5);}if(this.rimLight){this.rimLight.target.position.set(this.player.x,this.player.y,this.player.z);this.rimLight.position.set(this.player.x+5,this.player.y+9,this.player.z+7);}
@@ -785,26 +793,25 @@ class MuseumWorld{
   // Softer leg and arm swing, and a sine-based bob (no sharp peaks) so the step reads as a smooth gait.
   this.legs[0].rotation.x=Math.sin(this.walkTime)*.36;this.legs[1].rotation.x=-Math.sin(this.walkTime)*.36;this.arms[0].rotation.x=-Math.sin(this.walkTime)*.3;this.arms[1].rotation.x=Math.sin(this.walkTime)*.3;this.bodyMesh.position.y=.77+(1-Math.cos(this.walkTime*2))*.012;this.tailGroup.rotation.x=Math.sin(this.walkTime*.55)*.16;this.tailGroup.rotation.z=Math.sin(this.walkTime*.8)*.12;if(this.headGroup){this.headGroup.rotation.x=THREE.MathUtils.damp(this.headGroup.rotation.x,0,6,dt);this.headGroup.rotation.z=THREE.MathUtils.damp(this.headGroup.rotation.z,0,6,dt);}}else{this.legs.forEach(l=>l.rotation.x=THREE.MathUtils.damp(l.rotation.x,0,10,dt));this.arms.forEach(a=>a.rotation.x=THREE.MathUtils.damp(a.rotation.x,0,10,dt));const idleT=this.elapsed||0;this.bodyMesh.position.y=THREE.MathUtils.damp(this.bodyMesh.position.y,.77+(this.reducedMotion?0:Math.sin(idleT*1.85)*.007),8,dt);this.tailGroup.rotation.x=THREE.MathUtils.damp(this.tailGroup.rotation.x,0,4,dt);this.tailGroup.rotation.z=THREE.MathUtils.damp(this.tailGroup.rotation.z,0,4,dt);if(this.headGroup){this.headGroup.rotation.x=THREE.MathUtils.damp(this.headGroup.rotation.x,this.reducedMotion?0:Math.sin(idleT*1.85+.6)*.018,4,dt);this.headGroup.rotation.z=THREE.MathUtils.damp(this.headGroup.rotation.z,this.reducedMotion?0:Math.sin(idleT*.85)*.014,4,dt);}}
  }
- findNearPhoto(){let best=null,bestScore=1e9;const location=locationFor(this.player.z,this.player.floor==='2f');for(const item of this.photoMeshes){
+ findNearPhoto(){let best=null,bestScore=1e9;const location=locationFor(this.player.z,this.player.level);for(const item of this.photoMeshes){
    // A photo only counts while the visitor is in the same mapped room and on the same floor (1F 'main' / 2F 'space2').
    if(item.spaceId&&item.spaceId!==location.spaceId)continue;
    if(item.roomIndex!==undefined&&item.roomIndex!==location.index)continue;
    // For wide frames (span), measure to the nearest point along the wall so walking alongside the whole frame counts.
    const ez=item.span?THREE.MathUtils.clamp(this.player.z,item.position.z-item.span,item.position.z+item.span):item.position.z;
    const dx=item.position.x-this.player.x,dz=ez-this.player.z,dist=Math.hypot(dx,dz);if(dist>2.7)continue;const a=Math.atan2(dx,dz),delta=Math.atan2(Math.sin(a-this.yaw),Math.cos(a-this.yaw)),score=dist+Math.abs(delta)*.55;if(score<bestScore){best=item;bestScore=score;}}return best;}
- updateHint(){const has2F=hasSecondFloor(),onStairs=has2F&&this.stairS!=null;const found=onStairs?null:this.findNearPhoto();if(found!==this.nearPhoto)this.nearPhoto=found;
-  const is2F=this.player.floor==='2f'&&has2F,location=locationFor(this.player.z,is2F),roomIndex=location.index,room=location.room;const label=document.getElementById('room-label'),inFoyer=!is2F&&!onStairs&&this.player.z>-18&&this.player.z<-6;
+ updateHint(){const has2F=hasSecondFloor(),onStairs=has2F&&this.stairS!=null,B=this.stairBase||0,level=this.player.level;const found=onStairs?null:this.findNearPhoto();if(found!==this.nearPhoto)this.nearPhoto=found;
+  const location=locationFor(this.player.z,level),roomIndex=location.index,room=location.room;const label=document.getElementById('room-label'),inFoyer=!onStairs&&this.player.z>-18&&this.player.z<-6;
   let labelText;
-  if(onStairs)labelText=`<strong>STAIRWAY · 2F</strong>2층으로 올라가는 반원 계단`;
-  else if(inFoyer)labelText=`<strong>WELCOME</strong>3D 웨딩 포토 갤러리`;
-  else{const sub=room.subtitle||`ROOM 0${roomIndex+1}`;labelText=`<strong>${escapeHtml(is2F&&!/^2F/i.test(sub)?`2F · ${sub}`:sub)}</strong>${escapeHtml(room.name)}`;}
+  if(onStairs)labelText=`<strong>STAIRWAY · ${B+2}F</strong>${B+2}층으로 올라가는 반원 계단`;
+  else if(inFoyer){const f=activeFloors()[level];labelText=level===0?`<strong>WELCOME</strong>3D 웨딩 포토 갤러리`:`<strong>${escapeHtml(f?.title?.subtitle||`${level+1}F · SPACE 0${level+1}`)}</strong>${escapeHtml(f?.title?.name||'2층 공간')}`;}
+  else{const sub=room.subtitle||`ROOM 0${roomIndex+1}`;labelText=`<strong>${escapeHtml(level>0&&!/^[0-9]F/i.test(sub)?`${level+1}F · ${sub}`:sub)}</strong>${escapeHtml(room.name)}`;}
   if(labelText!==this.lastRoomLabel){label.innerHTML=labelText;this.lastRoomLabel=labelText;}
   const hint=document.getElementById('near-hint');const isPoster=found?.kind==='poster';const hintText=found?(isTouchUI()?(isPoster?'가까운 대자보를 터치해 읽기':'가까운 사진을 터치해 감상하기'):(isPoster?'E / SPACE　대자보 읽기':'E / SPACE　사진 보기')):'';if(hintText!==this.lastHintText){hint.textContent=hintText;this.lastHintText=hintText;}hint.classList.toggle('hidden',!found);
   const inFinalRoom=location.inFinal&&!onStairs,finalSpace=inFinalRoom?location.spaceId:null,spaceChanged=finalSpace!==this.activeFinalSpace;
   if(spaceChanged){if(this.creditsStarted)this.stopCredits();this.activeFinalSpace=finalSpace;if(finalSpace)this.startCredits(finalSpace);}
   void setMusicTrack(inFinalRoom?'credits':'main',location.spaceId);document.getElementById('restart-credits').classList.toggle('hidden',!inFinalRoom);document.getElementById('credits-toggle').classList.toggle('hidden',!inFinalRoom||(this.activeCredits()?.showPause===false));
  }
-
  pushModalHistory(){if(this.modalHistory)return;try{history.pushState({galleryModal:true},'');this.modalHistory=true;}catch(e){}}
  openPhoto(item){if(this.opened)return;if(item.kind==='poster'){this.openPoster(item);return;}this.opened=true;this.pushModalHistory();const p=item.data,originalSrc=displayUrl(p.displayUrl||p.dropboxUrl||p.url||''),src=optimizedPhotoUrl(originalSrc);const root=document.getElementById('modal-root');root.innerHTML=`<div class="photo-modal photo-modal-bar" role="dialog" aria-modal="true" aria-label="사진 감상"><div class="photo-panel"><div class="photo-frame-box">${src?`<img class="photo-image" src="${escapeHtml(src)}" data-fallback-src="${escapeHtml(originalSrc)}" alt="${escapeHtml(p.alt||p.title||'전시 사진')}" onerror="if(!this.dataset.fallbackTried&&this.dataset.fallbackSrc){this.dataset.fallbackTried='1';this.src=this.dataset.fallbackSrc}else{this.style.display='none';this.nextElementSibling.classList.remove('hidden')}">`:''}<div class="photo-image-fallback${src?' hidden':''}">사진을 준비하고 있어요</div></div><h2 class="photo-title">${escapeHtml(p.title||'사진을 준비하고 있어요')}</h2><p class="photo-caption">${escapeHtml(p.caption||'관리자에서 사진과 이야기를 추가할 수 있습니다.')}</p></div><button type="button" class="photo-close-circle" aria-label="사진 닫기">닫기</button></div>`;
  // Match the modal to each photo's own shape: landscape gets a wide frame, portrait a tall one, square a balanced one.
@@ -827,16 +834,16 @@ class MuseumWorld{
  startCredits(spaceId=this.creditSpaceId){this.useCreditsSpace(spaceId);this.creditsStarted=true;this.creditsActive=true;this.creditsPaused=false;this.creditsEnded=false;this.creditOffset=0;this.creditFrameTimer=0;this.prepareCreditLayout();this.paintCredits();const toggle=document.getElementById('credits-toggle');if(toggle)toggle.textContent='일시정지';document.fonts?.ready.then(()=>{if(this.creditsStarted)this.paintCredits();});}
  stopCredits(){this.creditsStarted=false;this.creditsActive=false;this.creditsPaused=false;const display=this.creditDisplays[this.creditSpaceId];if(display){display.offset=this.creditOffset;display.ended=this.creditsEnded;}const toggle=document.getElementById('credits-toggle');if(toggle)toggle.textContent='일시정지';}
  toggleCreditsPause(){if(!this.creditsStarted)return;this.creditsPaused=!this.creditsPaused;const toggle=document.getElementById('credits-toggle');if(toggle)toggle.textContent=this.creditsPaused?'계속 재생':'일시정지';}
- restartCredits(){const spaceId=this.activeFinalSpace||this.creditSpaceId;if(spaceId==='space2'){const finalZ=roomZ('space2',content.secondSpace.rooms.length-1);if(this.player.floor!=='2f'||this.player.z>-18-content.secondSpace.rooms.length*12+5.5){this.player.x=0;this.player.z=finalZ;this.player.floor='2f';this.stairS=null;}}else if(this.player.floor==='2f'||this.player.z<(content.rooms.length-1)*12-5.5){this.player.x=0;this.player.z=roomZ('main',content.rooms.length-1);this.player.floor='1f';}this.startCredits(spaceId);}
+ restartCredits(){const spaceId=this.activeFinalSpace||this.creditSpaceId;const lv=spaceId==='space2'?1:0,finalZ=roomZ(spaceId,floorRooms(lv).length-1);if(this.player.level!==lv||this.stairS!=null||this.player.z<finalZ-5.5){this.player.x=0;this.player.z=finalZ;this.player.level=lv;this.player.y=floorY(lv);this.stairS=null;this.stairBase=lv;}this.startCredits(spaceId);}
  drawCreditsFrame(dt){if(this.creditsPaused||this.creditsEnded)return;this.creditFrameTimer+=dt;if(this.creditFrameTimer<1/24)return;const elapsed=this.creditFrameTimer;this.creditFrameTimer=0;this.creditOffset+=elapsed*(Number(this.activeCredits().speed)||22)*1.8;const display=this.creditDisplays[this.creditSpaceId];if(display)display.offset=this.creditOffset;this.paintCredits();}
  loop(){this.animateId=requestAnimationFrame(()=>this.loop());const dt=Math.min(this.clock.getDelta(),.04);if(!document.hidden){this.updateMovement(dt);this.updateHint();if(this.creditsStarted)this.drawCreditsFrame(dt);const target=new THREE.Vector3(this.player.x,(Number(content.settings.cameraHeight)||1.45)+this.player.y,this.player.z);const forward=new THREE.Vector3(Math.sin(this.yaw),0,Math.cos(this.yaw));const desired=target.clone().addScaledVector(forward,-(this.zoomDistance||Number(content.settings.cameraDistance)||3.8));desired.y+=(isTouchUI()?1.7:1.25)+Math.sin(this.pitch)*2;
   // Keep the camera inside the gallery shell so walls never end up between the lens and the character.
   // Side walls sit at x=±5.6, the entrance wall at z=-12 and the far wall at z=rooms*12-6.
-  // 2층에서는 2층 전시관 끝벽까지, 1층·계단에서는 뒤쪽 웰컴 벽 앞까지로 제한한다. 높이도 현재 층 높이(player.y)를 기준으로 잡는다.
-  desired.x=THREE.MathUtils.clamp(desired.x,-5.3,5.3);const cameraOn2F=this.player.floor==='2f'&&hasSecondFloor()&&this.stairS==null;const minCameraZ=cameraOn2F?-18-content.secondSpace.rooms.length*12+1.2:-17.5;desired.z=THREE.MathUtils.clamp(desired.z,minCameraZ,content.rooms.length*12-6.8);desired.y=THREE.MathUtils.clamp(desired.y,this.player.y+.9,this.player.y+ROOM_H-.4);
-  // 반원 계단(곡면 벽·디딤판)이나 2층 메자닌 앞쪽 빈 공간에 카메라가 들어가지 않게, 막히면 캐릭터 쪽으로 당긴다.
-  if(hasSecondFloor()&&!this.cameraFree(desired.x,desired.y,desired.z)){const camDist=this.zoomDistance||Number(content.settings.cameraDistance)||3.8;for(let k=.92;k>=.14;k-=.06){const px=THREE.MathUtils.clamp(target.x-forward.x*camDist*k,-5.3,5.3),pz=THREE.MathUtils.clamp(target.z-forward.z*camDist*k,minCameraZ,content.rooms.length*12-6.8);if(this.cameraFree(px,desired.y,pz)){desired.x=px;desired.z=pz;break;}}
-   if(!this.cameraFree(desired.x,desired.y,desired.z)){if(this.player.z>STAIR.cz-.02)desired.z=Math.max(desired.z,STAIR.cz+.28);else{const inWell=this.player.floor!=='2f'&&this.stairS==null&&this.stairPolar(this.player.x,this.player.z).r<=STAIR.rIn-STAIR.wallT-.2,q=this.stairPolar(desired.x,desired.z),rr=(inWell||q.r<(STAIR.rIn+STAIR.rOut)/2)?STAIR.rIn-STAIR.wallT-.3:STAIR.rOut+STAIR.wallT+.3;desired.x=THREE.MathUtils.clamp(STAIR.cx+rr*Math.sin(q.p),-5.3,5.3);desired.z=THREE.MathUtils.clamp(STAIR.cz+rr*Math.cos(q.p),minCameraZ,content.rooms.length*12-6.8);}}}
+  // 모든 층에서 뒤쪽 벽(z=-18) 앞부터 그 층 전시관 끝벽(z=rooms*12-6)까지로 제한한다. 높이도 현재 층 높이(player.y)를 기준으로 잡는다.
+  desired.x=THREE.MathUtils.clamp(desired.x,-5.3,5.3);const rooms=floorRooms(this.player.level),minCameraZ=-17.5,maxCameraZ=rooms.length*12-6.8;desired.z=THREE.MathUtils.clamp(desired.z,minCameraZ,maxCameraZ);desired.y=THREE.MathUtils.clamp(desired.y,this.player.y+.9,this.player.y+ROOM_H-.4);
+  // 반원 계단(곡면 벽·디딤판)이나 위층 바닥 가장자리·난간에 카메라가 들어가지 않게, 막히면 캐릭터 쪽으로 당긴다.
+  if(hasSecondFloor()&&!this.cameraFree(desired.x,desired.y,desired.z)){const camDist=this.zoomDistance||Number(content.settings.cameraDistance)||3.8;for(let k=.92;k>=.14;k-=.06){const px=THREE.MathUtils.clamp(target.x-forward.x*camDist*k,-5.3,5.3),pz=THREE.MathUtils.clamp(target.z-forward.z*camDist*k,minCameraZ,maxCameraZ);if(this.cameraFree(px,desired.y,pz)){desired.x=px;desired.z=pz;break;}}
+   if(!this.cameraFree(desired.x,desired.y,desired.z)){if(this.player.z>STAIR.cz-.02)desired.z=Math.max(desired.z,STAIR.cz+.28);else{const inWell=this.player.level===0&&this.stairS==null&&this.stairPolar(this.player.x,this.player.z).r<=STAIR.rIn-STAIR.wallT-.2,q=this.stairPolar(desired.x,desired.z);let rr;if(inWell)rr=STAIR.rIn-STAIR.wallT-.3;else if(this.player.level>0&&floorY(this.player.level)>desired.y-1.05)rr=STAIR.rIn-STAIR.wallT-.3;else rr=(q.r<(STAIR.rIn+STAIR.rOut)/2)?STAIR.rIn-STAIR.wallT-.3:STAIR.rOut+STAIR.wallT+.3;desired.x=THREE.MathUtils.clamp(STAIR.cx+rr*Math.sin(q.p),-5.3,5.3);desired.z=THREE.MathUtils.clamp(STAIR.cz+rr*Math.cos(q.p),minCameraZ,maxCameraZ);}}}
   this.camera.position.lerp(desired,1-Math.exp(-6*dt));const look=target.clone().add(new THREE.Vector3(Math.sin(this.yaw)*5,Math.sin(this.pitch)*4,Math.cos(this.yaw)*5));this.camera.lookAt(look);this.elapsed=(this.elapsed||0)+dt;if(this.ambient)this.ambient.update(dt,this.elapsed,this.player.z);if(!this.reducedMotion)animateObjetGlow(this.elapsed);this.updateGlow(dt,this.elapsed);if(!this.reducedMotion){for(const l of this.roomLights||[])l.intensity=l.userData.base*(1+.04*Math.sin(this.elapsed*.62+l.userData.phase));}this.updateCharacterFx(dt,this.elapsed);if(this.composer){try{this.composer.render(dt);}catch(err){console.warn('[post] composer failed; reverting to plain render',err);this.composer=null;this.bloomPass=null;this.renderer.setRenderTarget(null);this.renderer.render(this.scene,this.camera);}}else this.renderer.render(this.scene,this.camera);}}
  dispose(){cancelAnimationFrame(this.animateId);window.removeEventListener('keydown',this.onKeyDown);window.removeEventListener('keyup',this.onKeyUp);window.removeEventListener('blur',this.onBlur);window.removeEventListener('resize',this.onResize);this.composer?.dispose?.();this.ambient?.dispose?.();this.renderer.dispose();this.photoMeshes.forEach(p=>{p.image.material.map?.dispose();});}
 }
@@ -846,7 +853,7 @@ let adminDraft=null,adminTab='overview';
 function renderAdmin(){adminDraft=clone(content);adminTab='overview';drawAdmin();}
 function drawAdmin(){
  const d=adminDraft,roomOptions=d.rooms.map(r=>`<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)}</option>`).join('');
- app.innerHTML=`<section class="admin-shell"><header class="admin-header"><div class="admin-brand">OUR STORY, IN FRAMES<small>EXHIBITION DASHBOARD</small></div><div class="admin-header-actions"><a href="${SITE_BASE}" class="small-btn" style="text-decoration:none">공개 전시 보기 ↗</a><button class="small-btn" id="admin-logout" type="button">토큰 변경 / 로그아웃</button></div></header><main class="admin-main"><p class="eyebrow">WELCOME TO THE STUDIO</p><h1 class="admin-title">전시관을 준비해요</h1><p class="admin-lead">사진과 문구를 편집하고 저장하면 깃허브의 content.json에 커밋되며, 약 1~2분 후 공개 관람 페이지에 반영됩니다. Dropbox 사진은 공개 공유 링크를 사용해 주세요.</p><div class="warning-banner"><b>보안 안내</b>　관리자 편집은 GitHub Fine-grained Personal Access Token으로 보호됩니다. 토큰은 이 브라우저에만 저장되며 사이트·저장소에는 기록되지 않습니다. 저장할 때마다 깃허브 content.json이 새 커밋으로 갱신됩니다.</div><div class="stats"><div class="stat-card"><strong>${d.rooms.length+(d.secondSpace?.enabled?d.secondSpace.rooms.length:0)}</strong><span>전시 공간</span></div><div class="stat-card"><strong>${d.photos.length+(d.secondSpace?.photos.length||0)}</strong><span>등록 사진</span></div><div class="stat-card"><strong>${d.photos.filter(p=>p.published!==false).length+(d.secondSpace?.photos||[]).filter(p=>p.published!==false).length}</strong><span>게시 중인 사진</span></div></div><nav class="admin-nav" aria-label="관리자 메뉴"><div class="admin-nav-standalone"><button class="admin-tab ${adminTab==='overview'?'active':''}" data-tab="overview">기본 설정</button></div><section class="admin-nav-group" aria-label="1층 공간 메뉴"><span class="admin-nav-group-label">1층 공간 · 1F</span><div class="admin-nav-group-tabs">${d.rooms.map((r,i)=>{const id=`room:${r.id}`,label=i===d.rooms.length-1?'FINAL ROOM':`ROOM 0${i+1}`;return `<button class="admin-tab ${adminTab===id?'active':''}" data-tab="${id}">${label}</button>`;}).join('')}<button class="admin-tab ${adminTab==='credits'?'active':''}" data-tab="credits">메시지룸 · 엔딩 크레디트</button></div></section>${d.secondSpace?`<section class="admin-nav-group" aria-label="2층 공간 메뉴"><span class="admin-nav-group-label">2층 공간 · 2F · 반원 계단 위${d.secondSpace.enabled===false?' (꺼짐)':''}</span><div class="admin-nav-group-tabs"><button class="admin-tab ${adminTab==='space2-overview'?'active':''}" data-tab="space2-overview">공간 설정</button>${d.secondSpace.enabled!==false?`<button class="admin-tab ${adminTab==='space2-posters'?'active':''}" data-tab="space2-posters">대자보 설정</button>${d.secondSpace.rooms.map((r,i)=>{const id=`space2-room:${r.id}`,label=i===d.secondSpace.rooms.length-1?'FINAL ROOM':`ROOM 0${i+1}`;return `<button class="admin-tab ${adminTab===id?'active':''}" data-tab="${id}">${label}</button>`;}).join('')}<button class="admin-tab ${adminTab==='space2-credits'?'active':''}" data-tab="space2-credits">메시지룸 · 엔딩 크레디트</button>`:''}</div></section>`:''}<div class="admin-nav-standalone"><button class="admin-tab ${adminTab==='posters'?'active':''}" data-tab="posters">입구 관리</button></div></nav><div id="admin-content">${renderAdminPanel(d,roomOptions)}</div><div class="admin-actions"><span class="status-note" id="save-status">저장 시 깃허브 content.json에 커밋됩니다 (반영까지 약 1~2분).</span><button class="soft-btn" id="discard-changes">변경 취소</button><button class="primary-btn" id="save-changes">변경 저장</button></div></main></section>`;
+ app.innerHTML=`<section class="admin-shell"><header class="admin-header"><div class="admin-brand">OUR STORY, IN FRAMES<small>EXHIBITION DASHBOARD</small></div><div class="admin-header-actions"><a href="${SITE_BASE}" class="small-btn" style="text-decoration:none">공개 전시 보기 ↗</a><button class="small-btn" id="admin-logout" type="button">토큰 변경 / 로그아웃</button></div></header><main class="admin-main"><p class="eyebrow">WELCOME TO THE STUDIO</p><h1 class="admin-title">전시관을 준비해요</h1><p class="admin-lead">사진과 문구를 편집하고 저장하면 깃허브의 content.json에 커밋되며, 약 1~2분 후 공개 관람 페이지에 반영됩니다. Dropbox 사진은 공개 공유 링크를 사용해 주세요.</p><div class="warning-banner"><b>보안 안내</b>　관리자 편집은 GitHub Fine-grained Personal Access Token으로 보호됩니다. 토큰은 이 브라우저에만 저장되며 사이트·저장소에는 기록되지 않습니다. 저장할 때마다 깃허브 content.json이 새 커밋으로 갱신됩니다.</div><div class="stats"><div class="stat-card"><strong>${d.rooms.length+(d.secondSpace?.enabled?d.secondSpace.rooms.length:0)}</strong><span>전시 공간</span></div><div class="stat-card"><strong>${d.photos.length+(d.secondSpace?.photos.length||0)}</strong><span>등록 사진</span></div><div class="stat-card"><strong>${d.photos.filter(p=>p.published!==false).length+(d.secondSpace?.photos||[]).filter(p=>p.published!==false).length}</strong><span>게시 중인 사진</span></div></div><nav class="admin-nav" aria-label="관리자 메뉴"><div class="admin-nav-standalone"><button class="admin-tab ${adminTab==='overview'?'active':''}" data-tab="overview">기본 설정</button></div><section class="admin-nav-group" aria-label="1층 공간 메뉴"><span class="admin-nav-group-label">1층 공간 · 1F</span><div class="admin-nav-group-tabs">${d.rooms.map((r,i)=>{const id=`room:${r.id}`,label=i===d.rooms.length-1?'FINAL ROOM':`ROOM 0${i+1}`;return `<button class="admin-tab ${adminTab===id?'active':''}" data-tab="${id}">${label}</button>`;}).join('')}<button class="admin-tab ${adminTab==='credits'?'active':''}" data-tab="credits">메시지룸 · 엔딩 크레디트</button></div></section>${d.secondSpace?`<section class="admin-nav-group" aria-label="2층 공간 메뉴"><span class="admin-nav-group-label">2층 공간 · 2F · 1층 바로 위 복층${d.secondSpace.enabled===false?' (꺼짐)':''}</span><div class="admin-nav-group-tabs"><button class="admin-tab ${adminTab==='space2-overview'?'active':''}" data-tab="space2-overview">공간 설정</button>${d.secondSpace.enabled!==false?`<button class="admin-tab ${adminTab==='space2-posters'?'active':''}" data-tab="space2-posters">대자보 설정</button>${d.secondSpace.rooms.map((r,i)=>{const id=`space2-room:${r.id}`,label=i===d.secondSpace.rooms.length-1?'FINAL ROOM':`ROOM 0${i+1}`;return `<button class="admin-tab ${adminTab===id?'active':''}" data-tab="${id}">${label}</button>`;}).join('')}<button class="admin-tab ${adminTab==='space2-credits'?'active':''}" data-tab="space2-credits">메시지룸 · 엔딩 크레디트</button>`:''}</div></section>`:''}<div class="admin-nav-standalone"><button class="admin-tab ${adminTab==='posters'?'active':''}" data-tab="posters">입구 관리</button></div></nav><div id="admin-content">${renderAdminPanel(d,roomOptions)}</div><div class="admin-actions"><span class="status-note" id="save-status">저장 시 깃허브 content.json에 커밋됩니다 (반영까지 약 1~2분).</span><button class="soft-btn" id="discard-changes">변경 취소</button><button class="primary-btn" id="save-changes">변경 저장</button></div></main></section>`;
  app.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{adminTab=b.dataset.tab;drawAdmin();});bindAdmin();
 }
 function renderAdminPanel(d,roomOptions){
@@ -855,7 +862,7 @@ function renderAdminPanel(d,roomOptions){
  if(adminTab==='credits')return renderCreditsAdmin(d,false);
  if(adminTab==='posters')return `<div class="entrance-admin"><nav class="admin-subnav" aria-label="입구 관리 하위 메뉴"><a href="#admin-poster-section">대자보 설정</a><a href="#admin-frame-section">액자 설정</a></nav>${renderPosterAdmin(d,false)}${renderEntranceFrameAdmin(d)}</div>`;
  if(adminTab==='overview')return `<section class="admin-card"><h2>전시 기본 정보</h2><div class="form-grid">${field('전시 제목','settings.title',d.settings.title)}${field('인트로 영문 타이틀','settings.introTitle',d.settings.introTitle)}${field('모바일 청첩장 URL (인트로 버튼 링크)','settings.introLinkUrl',d.settings.introLinkUrl||'','url')}${field('신랑 이름','settings.groom',d.settings.groom)}${field('신부 이름','settings.bride',d.settings.bride)}${field('예식 일시','settings.date',d.settings.date)}${field('예식 장소','settings.venue',d.settings.venue)}<div class="field full"><label>인트로 소개 문구</label><textarea data-path="settings.introCopy">${escapeHtml(d.settings.introCopy)}</textarea></div></div><div class="cover-admin-field"><div class="field"><label for="cover-photo-url">인트로 우측 액자 대표 사진 URL</label><input id="cover-photo-url" data-path="settings.coverPhotoUrl" type="url" value="${escapeHtml(d.settings.coverPhotoUrl||'')}" placeholder="https://www.dropbox.com/... 또는 공개 이미지 URL"><small>이미지가 공개 접근 가능한 직접 이미지 URL이어야 합니다. Dropbox 공유 링크는 미리보기에서 확인할 수 있습니다.</small></div><div class="admin-cover-preview"><img id="admin-cover-preview" class="${d.settings.coverPhotoUrl?'':'hidden'}" src="${escapeHtml(displayUrl(d.settings.coverPhotoUrl||''))}" alt="대표 사진 미리보기" onerror="this.classList.add('hidden');document.getElementById('admin-cover-placeholder').classList.remove('hidden')"><span id="admin-cover-placeholder" class="${d.settings.coverPhotoUrl?'hidden':''}">대표 사진 미리보기</span></div></div><section class="og-settings" aria-labelledby="og-settings-title"><h3 id="og-settings-title">미리보기(OG) 설정</h3><p class="admin-lead">메신저 공유 미리보기에 사용할 이미지와 문구입니다. 이미지 URL은 로그인 없이 접근 가능한 절대 URL을 권장합니다.</p><div class="form-grid">${field('OG 이미지 URL','settings.ogImageUrl',d.settings.ogImageUrl||'','url')}${field('OG 제목','settings.ogTitle',d.settings.ogTitle||d.settings.title)}<div class="field full"><label for="og-description">OG 설명글</label><textarea id="og-description" data-path="settings.ogDescription" maxlength="300" placeholder="공유 링크에 표시할 짧은 설명">${escapeHtml(d.settings.ogDescription||'')}</textarea><small>비워 두면 인트로 소개 문구를 사용합니다.</small></div></div><p class="admin-lead">카카오톡·텔레그램 같은 메신저 봇은 JavaScript를 실행하지 않고 index.html에 적힌 OG 태그만 읽습니다. 이 칸의 값은 브라우저에서 열 때만 적용되므로, 공유 미리보기를 바꾸려면 index.html의 og:title, og:description, og:image 값도 함께 수정해야 합니다.</p></section><h3>캐릭터와 카메라</h3><div class="form-grid">${field('이동 속도 (m/s)','settings.moveSpeed',d.settings.moveSpeed,'number')}${field('카메라 높이','settings.cameraHeight',d.settings.cameraHeight,'number')}${field('카메라 거리','settings.cameraDistance',d.settings.cameraDistance,'number')}${field('캐릭터 크기','settings.characterScale',d.settings.characterScale,'number')}</div><p class="admin-lead" style="margin:8px 0 0">기본 캐릭터는 Three.js 도형으로 만든 오리지널 3D 모델입니다. 카메라/이동 값은 공개 관람 화면에 적용됩니다.</p></section><section class="admin-card"><h2>배경 음악</h2><p class="admin-lead">공개적으로 재생 가능한 직접 음원 파일 URL을 설정하세요. MP3, OGG, WAV 등을 권장합니다. Dropbox 공유 링크는 파일 직접 접근 링크로 변환해 사용합니다.</p><div class="form-grid">${field('외부 음원 파일 URL','settings.musicUrl',d.settings.musicUrl||'','url')}<div class="field"><label for="music-volume">음량 (0~1)</label><input id="music-volume" type="range" min="0" max="1" step="0.05" data-path="settings.musicVolume" value="${Number(d.settings.musicVolume?? 0.28)}"><small>현재 음량: <span id="music-volume-value">${Math.round(Number(d.settings.musicVolume?? 0.28)*100)}%</span></small></div></div><p class="admin-lead" style="margin-bottom:0">방문자는 입장 버튼을 누르는 순간 재생을 시도합니다. 브라우저가 소리 자동 재생을 막으면 방문자가 소리 켜기를 한 번 눌러야 합니다. 저장하려면 content.json 쓰기 권한이 있는 GitHub 토큰이 필요합니다.</p></section><section class="admin-card"><h2>공개 페이지 미리보기</h2><p class="admin-lead">현재 저장된 전시를 새 탭에서 확인하세요. 콘텐츠 수정 후 저장하면 공개 페이지에서 다시 불러옵니다.</p><a href="${SITE_BASE}" class="small-btn" style="display:inline-block;text-decoration:none">전시관 열기 ↗</a></section>`;
- if(adminTab==='space2-overview')return `<section class="admin-card"><p class="eyebrow">2F · SPACE 02</p><h2>2층 공간 설정 · 반원 계단 위</h2><p class="admin-lead">1층 로비 뒤쪽의 반원 계단(180° 곡면 난간벽)을 올라가 도착하는 2층 전시관입니다. 2층 공간의 방 이름과 사진·대자보·크레디트는 아래 각 탭에서 1층 공간과 별도로 설정합니다.</p><div class="form-grid">${field('공간 표시명','secondSpace.title',d.secondSpace.title||'2층 공간')}<div class="field full"><label>공간 구성</label><p class="admin-lead" style="margin:0">${d.secondSpace.rooms.length}개 공간 · 1층 로비 뒤쪽 반원 계단 → 2층 메자닌(발코니) → 2층 입구 아치 · 1층 공간과 같은 크기·액자 배치 구조</p></div><div class="field full"><label><input type="checkbox" data-path="secondSpace.enabled" ${d.secondSpace.enabled!==false?'checked':''}> 2층 공간 표시 (반원 계단 · 2층 전시관)</label><small>끄면 1층 로비 뒤쪽의 반원 계단과 2층 전시관이 모두 숨겨지고, 웰컴 사인이 걸린 1층 로비 뒤쪽 벽만 표시됩니다. 저장해야 공개 화면에 반영됩니다.</small></div></div></section>`;
+ if(adminTab==='space2-overview')return `<section class="admin-card"><p class="eyebrow">2F · SPACE 02</p><h2>2층 공간 설정 · 1층 바로 위 수직 복층</h2><p class="admin-lead">1층 로비 뒤쪽의 반원 계단(180° 곡면 난간벽)을 올라가 도착하는 2층 전시관입니다. 2층은 1층과 같은 방향(+z)으로 1층 바로 위에 겹쳐 쌓인 수직 복층이라, 계단 상단에서 2F 아치(2F · SPACE 02)를 지나면 1층과 똑같은 자리(ROOM 01~04 · FINAL ROOM)에 2층 전시실이 펼쳐집니다. 방 이름과 사진·대자보·크레디트는 아래 각 탭에서 1층 공간과 별도로 설정합니다. 앞으로 3·4층을 더 올릴 수 있는 층 모듈(층고 ${FLOOR_HEIGHT}m) 구조이며, 지금은 1·2층만 표시합니다.</p><div class="form-grid">${field('공간 표시명','secondSpace.title',d.secondSpace.title||'2층 공간')}<div class="field full"><label>공간 구성</label><p class="admin-lead" style="margin:0">${d.secondSpace.rooms.length}개 공간 · 1층 로비의 반원 계단 → 2층 로비(계단 상단 출구는 계단 전체 폭으로 개방) → 2F 입구 아치(z=-6) → 1층 바로 위·같은 +z 방향의 전시실 4개 · 1층과 같은 크기·액자 배치 구조(층고 ${FLOOR_HEIGHT}m 모듈, 향후 3·4층 확장 대비)</p></div><div class="field full"><label><input type="checkbox" data-path="secondSpace.enabled" ${d.secondSpace.enabled!==false?'checked':''}> 2층 공간 표시 (반원 계단 · 2층 전시관)</label><small>끄면 1층 로비의 반원 계단과 2층 전시관이 모두 숨겨지고, 1층 로비가 유리 볼트 천장을 그대로 쓴 단층 갤러리(웰컴 사인 벽 포함)로 돌아갑니다. 저장해야 공개 화면에 반영됩니다.</small></div></div></section>`;
  const selectedTwinRoom=adminTab.startsWith('space2-room:')?d.secondSpace.rooms.find(r=>r.id===adminTab.slice('space2-room:'.length)):null;
  if(selectedTwinRoom)return renderRoomAdminPanel(d,selectedTwinRoom,d.secondSpace.rooms.indexOf(selectedTwinRoom),true);
  const selectedRoom=adminTab.startsWith('room:')?d.rooms.find(r=>r.id===adminTab.slice(5)):null;
@@ -872,8 +879,8 @@ function renderRoomAdminPanel(d,room,roomIndex,isTwin=false){
 }
 // 대자보 편집: one card per room and side; saved through the same content payload as the rest of the exhibition.
 function renderPosterAdmin(d,isTwin=false){
- const posters=isTwin?d.secondSpace.posters:d.posters,cards=posters.map(p=>{const sideLabel=p.side<0?'왼쪽 통로 벽':'오른쪽 통로 벽',heading=isTwin?`2층 입구 발코니 · ${sideLabel}`:`ROOM 01 입구 · ${sideLabel}`;return `<article class="photo-editor"><div class="photo-editor-top"><b>${heading}</b><label style="font-size:11px"><input type="checkbox" data-poster-published="${escapeHtml(p.id)}" ${p.published!==false?'checked':''}> 게시</label></div><div class="form-grid"><div class="field full"><label>대자보 제목</label><input data-poster-title="${escapeHtml(p.id)}" value="${escapeHtml(p.title||'')}" placeholder="예: 우리의 이야기"></div><div class="field full"><label>본문</label><textarea data-poster-body="${escapeHtml(p.id)}" placeholder="줄바꿈은 그대로 보존됩니다. 비워 두면 '준비 중'으로 표시됩니다.">${escapeHtml(p.body||'')}</textarea></div></div></article>`;}).join('');
- const description=isTwin?'2층 전시관 입구(반원 계단 상단 메자닌 발코니) 벽면 좌우에 걸리는 대자보입니다. 1층 로비 대자보와 별도로 저장됩니다.':'WELCOME 홀에서 ROOM 01로 이어지는 입구 통로 좌우 벽에 걸리는 대자보입니다.';
+ const posters=isTwin?d.secondSpace.posters:d.posters,cards=posters.map(p=>{const sideLabel=p.side<0?'왼쪽 통로 벽':'오른쪽 통로 벽',heading=isTwin?`2F 포털 입구 · ${sideLabel}`:`ROOM 01 입구 · ${sideLabel}`;return `<article class="photo-editor"><div class="photo-editor-top"><b>${heading}</b><label style="font-size:11px"><input type="checkbox" data-poster-published="${escapeHtml(p.id)}" ${p.published!==false?'checked':''}> 게시</label></div><div class="form-grid"><div class="field full"><label>대자보 제목</label><input data-poster-title="${escapeHtml(p.id)}" value="${escapeHtml(p.title||'')}" placeholder="예: 우리의 이야기"></div><div class="field full"><label>본문</label><textarea data-poster-body="${escapeHtml(p.id)}" placeholder="줄바꿈은 그대로 보존됩니다. 비워 두면 '준비 중'으로 표시됩니다.">${escapeHtml(p.body||'')}</textarea></div></div></article>`;}).join('');
+ const description=isTwin?'2층 전시관 입구(2F · SPACE 02 아치) 좌우 가벽에 걸리는 대자보입니다. 반원 계단을 올라 2층 로비에 도착하면 정면으로 보이며, 1층 로비 대자보와 별도로 저장됩니다.':'WELCOME 홀에서 ROOM 01로 이어지는 입구 통로 좌우 벽에 걸리는 대자보입니다.';
  return `<section class="admin-card" id="${isTwin?'admin-space2-poster-section':'admin-poster-section'}"><h2>${isTwin?'2층 공간 · 대자보 설정':'대자보 설정'}</h2><p class="admin-lead">${description} 가까이 다가가 E 또는 SPACE(모바일은 터치)를 누르면 전체 내용을 읽을 수 있습니다.</p>${cards}</section>`;
 }
 // 액자 설정: two large 16:9 frames on the entrance hall side walls. Each takes a direct image URL.
@@ -1003,6 +1010,6 @@ function requireAdminToken(){
  if(ADMIN_ROUTE&&!await requireAdminToken())return;
  await loadContent();
  applyOpenGraphSettings();
- if(ADMIN_ROUTE)renderAdmin();else if(new URLSearchParams(location.search).get('museum')==='1'){startMuseum();if(world){const q=new URLSearchParams(location.search);if(q.has('z')){world.player.z=Number(q.get('z'));world.player.x=Number(q.get('x')||0);world.yaw=Number(q.get('yaw')||0);if(world.player.z<=-18&&hasSecondFloor()){world.player.floor='2f';world.player.y=FLOOR2_Y;}world.camera.position.set(world.player.x,3+world.player.y,world.player.z-4);}if(q.has('stair')){world.stairS=THREE.MathUtils.clamp(Number(q.get('stair'))||0,0,STAIR.steps);{const sa=STAIR.a0+world.stairS*STAIR.delta,sr=(STAIR.rIn+STAIR.rOut)/2;world.player.x=STAIR.cx+sr*Math.sin(sa);world.player.z=STAIR.cz+sr*Math.cos(sa);}world.player.y=Math.min(FLOOR2_Y,(Math.floor(world.stairS)+1)*STAIR.rise);world.camera.position.set(world.player.x,world.player.y+3,world.player.z+2);}setTimeout(()=>world.closeControls(),500);}}else renderIntro();
+ if(ADMIN_ROUTE)renderAdmin();else if(new URLSearchParams(location.search).get('museum')==='1'){startMuseum();if(world){const q=new URLSearchParams(location.search);if(q.has('z')){world.player.z=Number(q.get('z'));world.player.x=Number(q.get('x')||0);world.yaw=Number(q.get('yaw')||0);const lv=THREE.MathUtils.clamp(Number(q.get('level')||0)||0,0,topLevel());world.player.level=lv;world.player.y=floorY(lv);world.camera.position.set(world.player.x,3+world.player.y,world.player.z-4);}if(q.has('stair')){world.stairBase=THREE.MathUtils.clamp(Number(q.get('stairBase')||0)||0,0,Math.max(0,topLevel()-1));world.stairS=THREE.MathUtils.clamp(Number(q.get('stair'))||0,0,STAIR.steps);{const sa=STAIR.a0+world.stairS*STAIR.delta,sr=(STAIR.rIn+STAIR.rOut)/2;world.player.x=STAIR.cx+sr*Math.sin(sa);world.player.z=STAIR.cz+sr*Math.cos(sa);}world.player.y=Math.min(floorY(world.stairBase+1),floorY(world.stairBase)+(Math.floor(world.stairS)+1)*STAIR.rise);world.camera.position.set(world.player.x,world.player.y+3,world.player.z+2);}setTimeout(()=>world.closeControls(),500);}}else renderIntro();
 })();
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&location.pathname.endsWith('/admin'))return;});
