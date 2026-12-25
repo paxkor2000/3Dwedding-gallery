@@ -6,7 +6,9 @@ import * as THREE from 'three';
 const lcg = s => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 const flickers = [], glints = [], spinners = []; // animated candle flames / crystal glints (see animateObjetGlow)
 const lathe = (pts, mat, seg = 40) => new THREE.Mesh(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg), mat);
-const shadowed = o => { o.traverse(m => { if (m.isMesh) { const glass = m.material && m.material.transparent; m.castShadow = !glass && !m.userData.noShadow; m.receiveShadow = !glass; } }); return o; };
+// 2026-12-25 사용자 지시: 오브제 그림자 효과는 모두 제거한다(캐릭터 그림자만 유지).
+// 오브제 그룹의 메시는 그림자를 드리우지 않게 false로 두고, 투명 유리 외에는 환경광을 받도록 receiveShadow만 남긴다.
+const shadowed = o => { o.traverse(m => { if (m.isMesh) { const glass = m.material && m.material.transparent; m.castShadow = false; m.receiveShadow = !glass; } }); return o; };
 const ell = (p, geo, mat, pos, sc, rot = null) => { const m = new THREE.Mesh(geo, mat); m.position.set(...pos); m.scale.set(...sc); if (rot) m.rotation.set(...rot); p.add(m); return m; };
 
 // Shared sculpting materials for the objets (created once, reused for every room).
@@ -204,7 +206,7 @@ function bouquet(M, seed = 3) {
   const vaseGeo = flute(new THREE.LatheGeometry([
     [0, 0], [.165, 0], [.215, .05], [.30, .165], [.335, .28], [.31, .40], [.21, .515], [.142, .60], [.13, .64], [.158, .70], [.195, .745], [.205, .76], [.18, .77], [.14, .735], [.118, .67], [0, .64],
   ].map(([rr, y]) => new THREE.Vector2(rr, y)), 64), 10, .04, .52, .76, .08);
-  const vase = new THREE.Mesh(vaseGeo, M.porcelain); vase.castShadow = true; vase.receiveShadow = true; g.add(vase);
+  const vase = new THREE.Mesh(vaseGeo, M.porcelain); vase.castShadow = false; vase.receiveShadow = true; g.add(vase);
   // Scrolled porcelain side handles.
   for (const s of [-1, 1]) {
     const pts = [[s * .128, .67, 0], [s * .235, .675, 0], [s * .31, .59, 0], [s * .305, .47, 0], [s * .225, .43, 0]].map(p => new THREE.Vector3(...p));
@@ -348,8 +350,7 @@ export function buildObjets(w, M, rooms, collide, options = {}) {
       const x = side * 3.55, z = ri * 12 + (side < 0 ? -2.35 : 2.35), g = new THREE.Group(); g.position.set(x, y0, z); g.rotation.y = side * -.35; w.scene.add(g);
       g.add(plinth(M)); g.add(OBJETS[(ri * 2 + (side < 0 ? 0 : 1)) % OBJETS.length](M, ri + 3));
       shadowed(g); collide({ x, z, radius: .82, floor });
-      // Soft contact shadow on the marble floor.
-      const sh = new THREE.Mesh(new THREE.CircleGeometry(.95, 32), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false })); sh.rotation.x = -Math.PI / 2; sh.position.set(x, .006 + y0, z); w.scene.add(sh);
+      // 바닥 접지 그림자(블롭)도 사용자 지시로 제거 — 오브제 그림자 효과는 남기지 않는다.
     }
     // Tall floral urn near the wall.
     // Kept clear of the side-wall frames (x=±5.89) and the partition-wing frames (x=±4, z≈6): placed at x≈±2.7, z≈±4.3.
@@ -368,7 +369,6 @@ export function buildObjets(w, M, rooms, collide, options = {}) {
       u.add(blossoms(M, r, new THREE.Vector3(0, 1.48, 0), .47, 36, true, ['#fff8f0', '#f7d0d2', '#e8a4ad', '#fbe6da', '#d98e9a']));
     }
     shadowed(u); collide({ x: ux, z: uz, radius: .4, floor });
-    const ush = new THREE.Mesh(new THREE.CircleGeometry(.62, 28), new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: .75 })); ush.rotation.x = -Math.PI / 2; ush.position.set(ux, .0065 + y0, uz); w.scene.add(ush);
   });
 }
 
