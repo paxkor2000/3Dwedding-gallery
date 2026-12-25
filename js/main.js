@@ -451,7 +451,7 @@ class MuseumWorld{
   this.roomLights=[];for(const room of lightRooms)for(const x of [-2.6,2.6]){const l=new THREE.PointLight('#ffe4e6',7.6,16,2);l.position.set(x,4.3+room.y,room.z);l.userData.base=7.6;l.userData.phase=((room.z*.31+x*.7)%6.283);this.roomLights.push(l);this.scene.add(l);}
   // 층마다 로비를 부드럽게 비추는 따뜻한 보조 조명(1층은 위층이 덮어도 어둡지 않게, 2층은 천장까지 밝게).
   for(const f of floors){const y0=floorY(f.level);for(const [x,y,z,base] of [[0,y0+4.2,-14.4,4.2],[0,y0+4.4,-8.4,4.6]]){const l=new THREE.PointLight('#ffe9dc',base,15,2);l.position.set(x,y,z);l.userData.base=base;l.userData.phase=x*.7+z*.3;this.roomLights.push(l);this.scene.add(l);}}
-  // 뒷벽(z=-18) 바깥 계단실(z<-18): 층별 계단 조명 + 최상부 유리 볼트 아래 채광 — 계단을 조각처럼 밝게 비춘다.
+  // 뒷선(z=-18) 바깥 오픈 계단실(z<-18): 층별 계단 조명 + 최상부 유리 볼트 아래 채광 — 계단을 조각처럼 밝게 비춘다.
   if(hasSecondFloor()){const tl=topLevel(),hallLights=[];for(let lv=0;lv<tl;lv++)hallLights.push([0,floorY(lv)+4.4,STAIR.cz-2.0,4.6]);hallLights.push([0,floorY(tl)+STAIR_HALL.topClear-.9,STAIR.cz-2.2,4.4]);for(const [x,y,z,base] of hallLights){const l=new THREE.PointLight('#ffe6d6',base,16,2);l.position.set(x,y,z);l.userData.base=base;l.userData.phase=x*.7+z*.3;this.roomLights.push(l);this.scene.add(l);}}
  }
  initAmbient(){try{this.ambient=createAmbient({scene:this.scene,rooms:content.rooms,secondSpace:content.secondSpace?.enabled?content.secondSpace:null,isMobile:this.touch,reducedMotion:this.reducedMotion});}catch(err){console.warn('[ambient] disabled',err);this.ambient=null;}}
@@ -727,19 +727,19 @@ class MuseumWorld{
  // 그 각도의 계단 높이(연속) — 계단이 시작하는 층(base) 기준 높이. 절대 높이는 floorY(base)+stairRad(a).
  stairRad(a){return THREE.MathUtils.clamp((STAIR.a0-a)/Math.PI,0,1)*FLOOR_HEIGHT;}
  cameraFree(x,y,z){if(!hasSecondFloor())return true;const {cz,rIn,rOut,wallT,wallH}=STAIR;
-  // 1) 뒷벽(z=-18) 두께 구간: 아치 개구부 안쪽이어야 통과할 수 있다.
-  if(z>cz-.16&&z<cz+.16)return this.archOpenAt(x,y);
-  const hallSide=z<cz; // true = 뒷벽 바깥 계단실 쪽
-  // 2) 계단실 쪽이면 계단실 외벽(±halfX·zMin) 안쪽이어야 한다.
+  const hallSide=z<cz; // true = 열린 계단실(z<-18) 쪽
+  // 1) 계단실 쪽이면 계단실 외벽(±halfX·zMin) 안쪽이어야 한다.
   if(hallSide&&(z<STAIR_HALL.zMin+.18||Math.abs(x)>STAIR_HALL.halfX-.18))return false;
-  // 3) 플레이어와 벽을 사이에 두고 반대쪽이면, 시선(머리↔카메라)이 아치 개구부를 지나야 한다.
+  // 2) 뒷벽이 없는 열린 경계(z=-18): 위층 바닥 끝선·낮은 골드 난간 높이 띠(floorY(lv)-.25 … +1.1)에서는 계단 출구(열린 구간) 밖으로 넘지 못한다.
+  for(let lv=1;lv<=topLevel();lv++){const fy=floorY(lv);if(y>fy-.25&&y<fy+1.1&&Math.abs(z-cz)<.2&&!this.edgeOpenAt(lv,x))return false;}
+  // 3) 플레이어와 카메라가 z=-18 경계의 반대쪽이면, 시선(머리↔카메라)이 좌우 날개 벽 안쪽 열린 폭(|x|≤halfX-.2)과 계단 출구로만 지나야 한다.
   const pz=this.player.z,px=this.player.x;
-  if((pz<cz)!==hallSide){const py=this.player.y+1.5,t=(cz-pz)/(z-pz);if(!(t>=0&&t<=1))return false;if(!this.archOpenAt(px+(x-px)*t,py+(y-py)*t))return false;}
+  if((pz<cz)!==hallSide){const py=this.player.y+1.5,t=(cz-pz)/(z-pz);if(!(t>=0&&t<=1))return false;const xc=px+(x-px)*t,yc=py+(y-py)*t;if(Math.abs(xc)>STAIR_HALL.halfX-.2)return false;for(let lv=1;lv<=topLevel();lv++){const fy=floorY(lv);if(yc>fy-.25&&yc<fy+1.1&&!this.edgeOpenAt(lv,xc))return false;}}
   // 4) 계단실 안: 중앙 웰은 자유, 그 밖은 그 각도의 곡면 난간벽 위로 충분히 높아야 한다(로비에는 계단 구조물이 없다).
   if(hallSide){const pol=this.stairPolar(x,z),r=pol.r;if(r<=rIn-wallT-.12)return true;let top=-1e9;for(const f of activeFloors()){if(f.level<topLevel()&&floorY(f.level)<y)top=Math.max(top,floorY(f.level)+this.stairRad(pol.p)+wallH);}return y>=top+.15;}
   return true;}
- // (x,y)가 뒷벽(z=-18)의 아치 개구부 안쪽인지 — 아치 벽·시선 통과 판정용. 층 밴드는 y로 정하고 그 층에 뚫린 아치만 인정한다.
- archOpenAt(x,y){const lv=THREE.MathUtils.clamp(Math.floor((y-1e-4)/FLOOR_HEIGHT),0,topLevel()),base=floorY(lv),{cx,halfW,spring,rise}=REAR_ARCH,hw=halfW-.12,dy=y-base;if(dy<.05||dy>spring+rise)return false;for(const s of [-1,1]){if((s<0&&lv>=topLevel())||(s>0&&lv<=0))continue;const dx=x-s*cx;if(Math.abs(dx)>=hw)continue;const lim=dy<=spring?spring:spring+rise*Math.sqrt(Math.max(0,1-(dx/hw)**2));if(dy<=lim-.05)return true;}return false;}
+ // x가 lv층 로비 앞 가장자리(z=-18)의 열린 계단 입구/출구 폭 안인지 — 보행 통과·카메라 가드·난간이 같은 폭을 쓴다.
+ edgeOpenAt(lv,x){const {cx,halfW}=REAR_ARCH;return (lv>0&&Math.abs(x-cx)<=halfW)||(lv<topLevel()&&Math.abs(x+cx)<=halfW);}
  updateMovement(dt){if(this.opened||this.helpOpen)return;const k=this.keys,forward=(k.w||k.arrowup?1:0)-(k.s||k.arrowdown?1:0)+(-this.touchVector.y),strafe=(k.d||k.arrowright?1:0)-(k.a||k.arrowleft?1:0)+(this.touchVector.x);let f=forward,r=strafe;const n=Math.hypot(f,r);if(n>1){f/=n;r/=n;}const baseSpeed=Number(content.settings.moveSpeed)||3.4,speed=baseSpeed*(k.shift?1.5:1);const dx=(Math.sin(this.yaw)*f-Math.cos(this.yaw)*r)*speed*dt,dz=(Math.cos(this.yaw)*f+Math.sin(this.yaw)*r)*speed*dt;
   const oldX=this.player.x,oldZ=this.player.z,has2F=hasSecondFloor(),maxLevel=topLevel();
   // Collision at each room threshold: only the broad central doorway is passable.
@@ -769,20 +769,20 @@ class MuseumWorld{
    // ---- 층 바닥(level): 로비 z=-18…-6 + 전시실 z=-6…42. 모든 층이 같은 +z 배치를 쓴다 ----
    const level=this.player.level,rooms=floorRooms(level),fid=floorsOfId(level),maxZ=(rooms.length-1)*12+5.4,minZ=has2F?-18:-17.5;
    const nextX=THREE.MathUtils.clamp(nx0,-5.22,5.22),nextZ=THREE.MathUtils.clamp(nz0,minZ,maxZ),pol=this.stairPolar(nextX,nextZ);
-   // 위층 계단 입구(뒷벽 z=-18 왼쪽 아치): 아래층 로비에서 아치를 지나 계단으로 전환.
+   // 위층 계단 입구(열린 경계 z=-18 왼쪽, x=-4.2..-2.4): 아래층 로비에서 계단으로 전환.
    const entryUp=has2F&&level<maxLevel&&nextZ<=STAIR.cz+.02&&pol.r<STAIR.rOut+.02&&pol.r>STAIR.rIn-.02&&pol.p>=STAIR.a0-.3&&pol.p<=STAIR.a0+.12;
-   // 아래층 계단의 상단 출구(뒷벽 z=-18 오른쪽 아치): 위층 로비에서 뒤쪽(-z)으로 들어가 내려간다.
+   // 아래층 계단의 상단 출구(열린 경계 z=-18 오른쪽, x=2.4..4.2): 위층 로비에서 뒤쪽(-z)으로 들어가 내려간다.
    const entryDown=has2F&&level>0&&nextZ<=STAIR.cz+.02&&pol.r<STAIR.rOut+.02&&pol.r>STAIR.rIn-.02&&pol.p>=Math.PI/2-.06&&pol.p<=Math.PI/2+.42;
    if(entryUp){this.stairBase=level;this.stairS=THREE.MathUtils.clamp((pol.p-STAIR.a0)/STAIR.delta,0,STAIR.steps);toRing(this.stairS,pol.r);}
    else if(entryDown){this.stairBase=level-1;this.stairS=THREE.MathUtils.clamp((pol.p-STAIR.a0)/STAIR.delta,0,STAIR.steps);toRing(this.stairS,pol.r);}
    else{
-    // 뒷벽(z=-18) 아치 통로: 이 층에서 열린 아치(왼쪽=올라가는 입구 / 오른쪽=내려오는 출구) 안에서만 벽 앞쪽으로 들어갈 수 있다.
-    // 아치 밖에서는 벽 앞 0.75m(z=-17.25)에서 막고, 로비 안에는 계단 구조물이 전혀 없다.
-    const archPass=x=>{const half=REAR_ARCH.halfW-.25,cx=REAR_ARCH.cx;return (level<maxLevel&&Math.abs(x+cx)<=half)||(level>0&&Math.abs(x-cx)<=half);};
+    // 뒷벽 없이 트인 계단실 경계(z=-18): 이 층의 계단 입구/출구(왼쪽=올라가는 입구 / 오른쪽=내려오는 출구) 안에서만 지나간다.
+    // 그 밖의 구간(x가 계단 폭 밖)은 가장자리 앞 0.75m(z=-17.25)에서 막아 로비 밖으로 떨어지지 않게 한다. 로비 안에는 계단 구조물이 전혀 없다.
+    const archPass=x=>{const half=REAR_ARCH.halfW-.1,cx=REAR_ARCH.cx;return (level<maxLevel&&Math.abs(x+cx)<=half)||(level>0&&Math.abs(x-cx)<=half);};
     const blocked=(x,z)=>{
      if(dividerBlocked(x,z)||obstacleHit(x,z,fid))return true;
      if(!has2F)return false;
-     if(z<-17.25)return !archPass(x); // 아치 개구부 밖에서는 뒷벽에 막힌다
+     if(z<-17.25)return !archPass(x); // 계단 입구/출구 폭 밖에서는 열린 가장자리 앞에서 막힌다
      return false;
     };
     const [mx,mz]=slide(nextX,nextZ,blocked);this.player.x=mx;this.player.z=mz;
@@ -848,13 +848,13 @@ class MuseumWorld{
   // Keep the camera inside the gallery shell so walls never end up between the lens and the character.
   // Side walls sit at x=±5.6, the entrance wall at z=-12 and the far wall at z=rooms*12-6.
   // 모든 층에서 뒤쪽 벽(z=-18) 앞부터 그 층 전시관 끝벽(z=rooms*12-6)까지로 제한한다. 높이도 현재 층 높이(player.y)를 기준으로 잡는다.
-  // 카메라가 벽·아치·계단 곡면 난간을 뚫지 않게: 로비(z≥-17.55)와 계단실(z<-18) 사이는 아치 개구부로만 오간다.
+  // 카메라가 계단실 외벽·위층 가장자리 난간·계단 곡면 난간을 뚫지 않게: 로비(z≥-17.55)와 열린 계단실(z<-18) 사이는 좌우 날개 벽 안쪽 열린 폭으로만 오간다.
   const inHall=hasSecondFloor()&&this.player.z<STAIR.cz-.02;
   const rooms=floorRooms(this.player.level),maxCameraZ=rooms.length*12-6.8;
   const minCameraZ=inHall?STAIR_HALL.zMin+.35:(hasSecondFloor()?STAIR.cz+.45:-17.5);
   desired.x=THREE.MathUtils.clamp(desired.x,-5.3,5.3);desired.z=THREE.MathUtils.clamp(desired.z,minCameraZ,maxCameraZ);desired.y=THREE.MathUtils.clamp(desired.y,this.player.y+.9,this.player.y+ROOM_H-.4);
   if(inHall)desired.y=Math.min(desired.y,floorY(topLevel())+STAIR_HALL.topClear+.2); // 최상부 유리 볼트 아래로
-  // 계단실 안에서 계단 곡면 난간벽·외벽 또는 아치 밖 벽에 막히면 캐릭터 쪽으로 당기고, 그래도 막히면 중앙 웰에서 바라본다.
+  // 계단실 안에서 계단 곡면 난간벽·외벽 또는 위층 난간 높이 띠에 막히면 캐릭터 쪽으로 당기고, 그래도 막히면 중앙 웰에서 바라본다.
   if(hasSecondFloor()&&!this.cameraFree(desired.x,desired.y,desired.z)){const camDist=this.zoomDistance||Number(content.settings.cameraDistance)||3.8;let free=false;
    for(let k=.92;k>=.14;k-=.06){const px=THREE.MathUtils.clamp(target.x-forward.x*camDist*k,-5.3,5.3),pz=THREE.MathUtils.clamp(target.z-forward.z*camDist*k,minCameraZ,maxCameraZ);if(this.cameraFree(px,desired.y,pz)){desired.x=px;desired.z=pz;free=true;break;}}
    if(!free){if(inHall){desired.x=0;desired.z=Math.max(minCameraZ,STAIR.cz-1.55);}else desired.z=Math.max(desired.z,STAIR.cz+.45);}}
@@ -876,7 +876,7 @@ function renderAdminPanel(d,roomOptions){
  if(adminTab==='credits')return renderCreditsAdmin(d,false);
  if(adminTab==='posters')return `<div class="entrance-admin"><nav class="admin-subnav" aria-label="입구 관리 하위 메뉴"><a href="#admin-poster-section">대자보 설정</a><a href="#admin-frame-section">액자 설정</a></nav>${renderPosterAdmin(d,false)}${renderEntranceFrameAdmin(d)}</div>`;
  if(adminTab==='overview')return `<section class="admin-card"><h2>전시 기본 정보</h2><div class="form-grid">${field('전시 제목','settings.title',d.settings.title)}${field('인트로 영문 타이틀','settings.introTitle',d.settings.introTitle)}${field('모바일 청첩장 URL (인트로 버튼 링크)','settings.introLinkUrl',d.settings.introLinkUrl||'','url')}${field('신랑 이름','settings.groom',d.settings.groom)}${field('신부 이름','settings.bride',d.settings.bride)}${field('예식 일시','settings.date',d.settings.date)}${field('예식 장소','settings.venue',d.settings.venue)}<div class="field full"><label>인트로 소개 문구</label><textarea data-path="settings.introCopy">${escapeHtml(d.settings.introCopy)}</textarea></div></div><div class="cover-admin-field"><div class="field"><label for="cover-photo-url">인트로 우측 액자 대표 사진 URL</label><input id="cover-photo-url" data-path="settings.coverPhotoUrl" type="url" value="${escapeHtml(d.settings.coverPhotoUrl||'')}" placeholder="https://www.dropbox.com/... 또는 공개 이미지 URL"><small>이미지가 공개 접근 가능한 직접 이미지 URL이어야 합니다. Dropbox 공유 링크는 미리보기에서 확인할 수 있습니다.</small></div><div class="admin-cover-preview"><img id="admin-cover-preview" class="${d.settings.coverPhotoUrl?'':'hidden'}" src="${escapeHtml(displayUrl(d.settings.coverPhotoUrl||''))}" alt="대표 사진 미리보기" onerror="this.classList.add('hidden');document.getElementById('admin-cover-placeholder').classList.remove('hidden')"><span id="admin-cover-placeholder" class="${d.settings.coverPhotoUrl?'hidden':''}">대표 사진 미리보기</span></div></div><section class="og-settings" aria-labelledby="og-settings-title"><h3 id="og-settings-title">미리보기(OG) 설정</h3><p class="admin-lead">메신저 공유 미리보기에 사용할 이미지와 문구입니다. 이미지 URL은 로그인 없이 접근 가능한 절대 URL을 권장합니다.</p><div class="form-grid">${field('OG 이미지 URL','settings.ogImageUrl',d.settings.ogImageUrl||'','url')}${field('OG 제목','settings.ogTitle',d.settings.ogTitle||d.settings.title)}<div class="field full"><label for="og-description">OG 설명글</label><textarea id="og-description" data-path="settings.ogDescription" maxlength="300" placeholder="공유 링크에 표시할 짧은 설명">${escapeHtml(d.settings.ogDescription||'')}</textarea><small>비워 두면 인트로 소개 문구를 사용합니다.</small></div></div><p class="admin-lead">카카오톡·텔레그램 같은 메신저 봇은 JavaScript를 실행하지 않고 index.html에 적힌 OG 태그만 읽습니다. 이 칸의 값은 브라우저에서 열 때만 적용되므로, 공유 미리보기를 바꾸려면 index.html의 og:title, og:description, og:image 값도 함께 수정해야 합니다.</p></section><h3>캐릭터와 카메라</h3><div class="form-grid">${field('이동 속도 (m/s)','settings.moveSpeed',d.settings.moveSpeed,'number')}${field('카메라 높이','settings.cameraHeight',d.settings.cameraHeight,'number')}${field('카메라 거리','settings.cameraDistance',d.settings.cameraDistance,'number')}${field('캐릭터 크기','settings.characterScale',d.settings.characterScale,'number')}</div><p class="admin-lead" style="margin:8px 0 0">기본 캐릭터는 Three.js 도형으로 만든 오리지널 3D 모델입니다. 카메라/이동 값은 공개 관람 화면에 적용됩니다.</p></section><section class="admin-card"><h2>배경 음악</h2><p class="admin-lead">공개적으로 재생 가능한 직접 음원 파일 URL을 설정하세요. MP3, OGG, WAV 등을 권장합니다. Dropbox 공유 링크는 파일 직접 접근 링크로 변환해 사용합니다.</p><div class="form-grid">${field('외부 음원 파일 URL','settings.musicUrl',d.settings.musicUrl||'','url')}<div class="field"><label for="music-volume">음량 (0~1)</label><input id="music-volume" type="range" min="0" max="1" step="0.05" data-path="settings.musicVolume" value="${Number(d.settings.musicVolume?? 0.28)}"><small>현재 음량: <span id="music-volume-value">${Math.round(Number(d.settings.musicVolume?? 0.28)*100)}%</span></small></div></div><p class="admin-lead" style="margin-bottom:0">방문자는 입장 버튼을 누르는 순간 재생을 시도합니다. 브라우저가 소리 자동 재생을 막으면 방문자가 소리 켜기를 한 번 눌러야 합니다. 저장하려면 content.json 쓰기 권한이 있는 GitHub 토큰이 필요합니다.</p></section><section class="admin-card"><h2>공개 페이지 미리보기</h2><p class="admin-lead">현재 저장된 전시를 새 탭에서 확인하세요. 콘텐츠 수정 후 저장하면 공개 페이지에서 다시 불러옵니다.</p><a href="${SITE_BASE}" class="small-btn" style="display:inline-block;text-decoration:none">전시관 열기 ↗</a></section>`;
- if(adminTab==='space2-overview')return `<section class="admin-card"><p class="eyebrow">2F · SPACE 02</p><h2>2층 공간 설정 · 1층 바로 위 수직 복층</h2><p class="admin-lead">1층 로비 뒤쪽(z=-18)의 뒷벽은 그대로 둔 채 뚫은 아치형 개구부로 나가, 뒷벽 바깥의 별도 계단실에 있는 반원 계단(180° 곡면 난간벽)을 올라가 도착하는 2층 전시관입니다. 2층은 1층과 같은 방향(+z)으로 1층 바로 위에 겹쳐 쌓인 수직 복층이라, 계단 상단에서 2F 아치(2F · SPACE 02)를 지나면 1층과 똑같은 자리(ROOM 01~04 · FINAL ROOM)에 2층 전시실이 펼쳐집니다. 방 이름과 사진·대자보·크레디트는 아래 각 탭에서 1층 공간과 별도로 설정합니다. 앞으로 3·4층을 더 올릴 수 있는 층 모듈(층고 ${FLOOR_HEIGHT}m) 구조이며, 지금은 1·2층만 표시합니다.</p><div class="form-grid">${field('공간 표시명','secondSpace.title',d.secondSpace.title||'2층 공간')}<div class="field full"><label>공간 구성</label><p class="admin-lead" style="margin:0">${d.secondSpace.rooms.length}개 공간 · 1층 로비 왼쪽 아치(뒷벽 z=-18) → 뒷벽 바깥 계단실의 반원 계단 → 2층 로비 오른쪽 아치 → 2F 입구 아치(z=-6) → 1층 바로 위·같은 +z 방향의 전시실 4개 · 1층과 같은 크기·액자 배치 구조(층고 ${FLOOR_HEIGHT}m 모듈, 향후 3·4층 확장 대비)</p></div><div class="field full"><label><input type="checkbox" data-path="secondSpace.enabled" ${d.secondSpace.enabled!==false?'checked':''}> 2층 공간 표시 (반원 계단 · 2층 전시관)</label><small>끄면 뒷벽 바깥의 반원 계단·계단실과 2층 전시관이 모두 숨겨지고, 1층 로비가 유리 볼트 천장을 그대로 쓴 단층 갤러리(아치 없는 웰컴 사인 벽 포함)로 돌아갑니다. 저장해야 공개 화면에 반영됩니다.</small></div></div></section>`;
+ if(adminTab==='space2-overview')return `<section class="admin-card"><p class="eyebrow">2F · SPACE 02</p><h2>2층 공간 설정 · 1층 바로 위 수직 복층</h2><p class="admin-lead">1층 로비 뒤쪽(z=-18)의 뒷벽을 없앤 탁 트인 오픈 계단실의 반원 계단(180° 곡면 난간벽)을 올라가 도착하는 2층 전시관입니다. 1층 로비 왼쪽 계단 입구(x=-4.2..-2.4)로 들어가 반원 계단을 돌아 2층 로비 오른쪽 출구(x=2.4..4.2)로 올라서면, 2층 바닥 끝선에는 낮은 골드 난간이 둘러져 있고 계단실 후면 벽 중앙에는 웰컴 사인이 걸려 있습니다. 2층은 1층과 같은 방향(+z)으로 1층 바로 위에 겹쳐 쌓인 수직 복층이라, 계단 상단에서 2F 입구 아치(2F · SPACE 02)를 지나면 1층과 똑같은 자리(ROOM 01~04 · FINAL ROOM)에 2층 전시실이 펼쳐집니다. 방 이름과 사진·대자보·크레디트는 아래 각 탭에서 1층 공간과 별도로 설정합니다. 앞으로 3·4층을 더 올릴 수 있는 층 모듈(층고 ${FLOOR_HEIGHT}m) 구조이며, 지금은 1·2층만 표시합니다.</p><div class="form-grid">${field('공간 표시명','secondSpace.title',d.secondSpace.title||'2층 공간')}<div class="field full"><label>공간 구성</label><p class="admin-lead" style="margin:0">${d.secondSpace.rooms.length}개 공간 · 1층 로비 왼쪽 계단 입구(뒷벽 없는 오픈 계단실 z=-18) → 반원 계단 → 2층 로비 오른쪽 출구(낮은 골드 난간) → 2F 입구 아치(z=-6) → 1층 바로 위·같은 +z 방향의 전시실 4개 · 1층과 같은 크기·액자 배치 구조(층고 ${FLOOR_HEIGHT}m 모듈, 향후 3·4층 확장 대비)</p></div><div class="field full"><label><input type="checkbox" data-path="secondSpace.enabled" ${d.secondSpace.enabled!==false?'checked':''}> 2층 공간 표시 (반원 계단 · 2층 전시관)</label><small>끄면 뒤쪽(z<-18)의 반원 계단·계단실과 2층 전시관이 모두 숨겨지고, 1층 로비가 유리 볼트 천장을 그대로 쓴 단층 갤러리(아치 없는 웰컴 사인 벽 포함)로 돌아갑니다. 저장해야 공개 화면에 반영됩니다.</small></div></div></section>`;
  const selectedTwinRoom=adminTab.startsWith('space2-room:')?d.secondSpace.rooms.find(r=>r.id===adminTab.slice('space2-room:'.length)):null;
  if(selectedTwinRoom)return renderRoomAdminPanel(d,selectedTwinRoom,d.secondSpace.rooms.indexOf(selectedTwinRoom),true);
  const selectedRoom=adminTab.startsWith('room:')?d.rooms.find(r=>r.id===adminTab.slice(5)):null;
