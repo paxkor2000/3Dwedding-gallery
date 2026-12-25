@@ -12,16 +12,26 @@ export const FLOOR_HEIGHT = 6.4;          // vertical distance between two stack
 export const CEIL_H = FLOOR_HEIGHT - .34; // 6.06 — warm interior ceiling of a covered floor
 export const FLOOR2_Y = FLOOR_HEIGHT;    // legacy alias for floorY(1)
 export const floorY = level => level * FLOOR_HEIGHT; // level 0 = 1F (y=0), 1 = 2F (y=6.4), 2 = 3F (y=12.8) …
-// 반원 계단 사양 — main.js 의 보행·충돌 로직과 그대로 공유한다. 모든 층의 계단이 같은 자리·모양을 쓴다(층→층+1).
-// 로비 뒤쪽(z=cz) 벽면을 지름으로 삼는 180°(반원) 계단: 중앙 기둥 없이 반원형으로 트인 중앙 공간(웰)을
-// 안쪽·바깥쪽 두툼한 곡면 난간벽이 감싸고, 왼쪽 앞(입구, s=0)에서 반원을 돌아 오른쪽 앞(상단 출구, s=steps)으로 오른다.
+// 반원 계단 사양 — main.js 의 보행·충돌·카메라 로직과 그대로 공유한다. 모든 층의 계단이 같은 자리·모양을 쓴다(층→층+1).
+// 로비 뒷벽(z=cz=-18)을 지름선으로 삼아 그 바깥(z<-18) 별도 계단실 안에서 펼쳐지는 180°(반원) 계단:
+// 중앙 기둥 없이 반원형으로 트인 중앙 공간(웰)을 안쪽·바깥쪽 두툼한 곡면 난간벽이 감싸고,
+// 왼쪽 앞(입구, s=0)에서 반원을 돌아 오른쪽 앞(상단 출구, s=steps)으로 오른다.
 // 각도 a는 +z에서 +x 쪽으로 재고, 진행률 s가 커질수록 a는 delta(음수)만큼 줄어든다: a(s) = a0 + s*delta.
-// 상단 출구는 z=cz 지름선에서 계단 전체 폭(rIn..rOut = 1.8m)이 앞쪽(+z) 위층 로비로 활짝 열린다 — 좁은 틈 없음.
+// 입구·상단 출구는 모두 z=cz 지름선 위에 있고, 뒷벽(z=-18)에 뚫린 아치형 개구부(REAR_ARCH)와 정확히 맞물린다.
 export const STAIR = Object.freeze({
-  cx: 0, cz: -12, rIn: 2.4, rOut: 4.2, wallT: 0.2, wallH: 0.92,
+  cx: 0, cz: -18, rIn: 2.4, rOut: 4.2, wallT: 0.2, wallH: 0.92,
   steps: 34, sweep: Math.PI, rise: FLOOR_HEIGHT / 34, delta: -Math.PI / 34, a0: (Math.PI * 3) / 2,
   halfX: 5.92,
 });
+// 뒷벽(z=-18) 아치형 개구부 — 층마다 같은 자리·같은 모양으로 뚫는다.
+// 레벨 L의 벽면: 왼쪽 아치 = L층에서 위층(L+1)으로 오르는 계단 입구(최상층에는 없음),
+//              오른쪽 아치 = 아래층(L-1)에서 올라온 계단의 출구(1층에는 없음).
+// 개구부 폭은 계단 폭(rIn..rOut = 1.8m)과 정확히 같고, 반원 아치 꼭대기는 spring+rise = 3.4m.
+// cx: 개구부 중심 x (= (rIn+rOut)/2), halfW: 반폭, spring: 아치 시작 높이(그 층 바닥 기준), rise: 반원 높이.
+export const REAR_ARCH = Object.freeze({ cx: (2.4 + 4.2) / 2, halfW: .9, spring: 2.5, rise: .9, depth: .2 });
+// 뒷벽 바깥 계단실(z < -18) 내부 치수 — main.js 카메라 클램핑과 공유한다.
+// halfX/zMin: 내부 벽면, wallT: 외벽 두께, topClear: 최상층 바닥 위로 유리 볼트(채광) 스프링까지의 높이.
+export const STAIR_HALL = Object.freeze({ halfX: 4.6, zMin: -22.6, wallT: .2, topClear: 2.9 });
 const lcg = s => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 const makeCanvas = size => { const c = document.createElement('canvas'); c.width = c.height = size; return c; };
 const mkTex = (c, { repeat = [1, 1], srgb = true } = {}) => { const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); return t; };
@@ -394,7 +404,7 @@ export function welcomeSign(w, M, z, settings, opts = {}) {
   const face = new THREE.Mesh(new THREE.PlaneGeometry(5.1, 3.0), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false, color: new THREE.Color().setRGB(1.18, 1.18, 1.18) })); face.position.z = .07; grp.add(face);
 }
 
-// ---- 유리 볼트 + 아치 리브(2층 계단홀에서도 같은 단면을 쓴다) ----
+// ---- 유리 볼트 + 아치 리브(계단실·최상층 로비에서도 같은 단면을 쓴다) ----
 function addVault(w, M, centerZ, len, ribZs, y0 = 0) {
   for (const z of ribZs) {
     const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-4.8, H - .04 + y0, z), new THREE.Vector3(0, H + 2 + y0, z), new THREE.Vector3(4.8, H - .04 + y0, z));
@@ -402,22 +412,6 @@ function addVault(w, M, centerZ, len, ribZs, y0 = 0) {
     const line = new THREE.Mesh(new THREE.TubeGeometry(curve, 36, .022, 6), M.ribGlow); line.position.y = -.07; w.scene.add(line);
   }
   w.scene.add(vault(centerZ, len, y0));
-}
-
-// 로비 뒤쪽 2층 계단홀(더블 하이트 아트리움): 앞쪽 절반은 기존 유리 볼트 천장, 뒤쪽은 2층 높이까지 트인 높은 홀.
-// 그래야 반원 계단 상단과 2층 메자닌(발코니)이 1층 천장/볼트를 뚫지 않는다.
-function foyerStairwell(w, M) {
-  const b = (...a) => { const m = w.box(...a); m.castShadow = false; return m; };
-  const frontZ0 = STAIR.cz; // 유리 볼트가 덮는 앞쪽 구간의 시작 (반원 계단 지름선과 같은 z)
-  b(12, .22, 12, M.floor, 0, -.12, -12);
-  for (const s of [-1, 1]) {
-    b(.16, H, 12, M.flatWall, s * 6, H / 2, -12); // 1층 좌우 벽
-    b(1.2, .12, 6, M.ivory, s * 5.4, H - .04, -9); // 천장 가장자리 띠(볼트 앞쪽 구간만 z=-12..-6)
-    const upH = FLOOR2_Y - .04;
-    b(.16, upH, frontZ0 + 18, M.flatWall, s * 6, H + upH / 2, (frontZ0 - 18) / 2); // 계단홀 위쪽 벽(5.6 → 11.96)
-  }
-  addVault(w, M, -9, 6, [-12, -9.6, -7.2], 0); // 1층 유리 볼트(앞쪽 절반 z=-12..-6)
-  addVault(w, M, -15, 6, [-12, -15], FLOOR2_Y); // 계단홀 위 2층 높이 유리 볼트(z=-18..-12)
 }
 
 // 두 점을 잇는 가느다란 금속 막대(난간살·핸드레일에 쓴다).
@@ -439,14 +433,6 @@ function treadGeometry(rIn, rOut, a0, a1, thickness) {
   const geo = new THREE.ExtrudeGeometry(sh, { depth: thickness, bevelEnabled: false, curveSegments: 10 });
   geo.rotateX(Math.PI / 2); // (x,z) 평면 → 수평면, 압출은 아래로(윗면이 y=0)
   return geo;
-}
-
-// 수평 난간(핸드레일 + 바닥 레일 + 세로 난간살).
-function railing(w, M, ax, az, bx, bz, floorY, h = 1.02) {
-  rod(w, new THREE.Vector3(ax, floorY + h, az), new THREE.Vector3(bx, floorY + h, bz), .03, M.gold, 10);
-  rod(w, new THREE.Vector3(ax, floorY + .06, az), new THREE.Vector3(bx, floorY + .06, bz), .022, M.gold, 8);
-  const len = Math.hypot(bx - ax, bz - az), n = Math.max(2, Math.round(len / .3));
-  for (let i = 0; i <= n; i++) { const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t; rod(w, new THREE.Vector3(x, floorY, z), new THREE.Vector3(x, floorY + h, z), .016, M.gold, 6); }
 }
 
 // 두꺼운 곡면 난간벽(스트링거벽) 지오메트리: 반지름 rA~rB, 각도 aFrom→aTo(감소), 아래 y=0 위는 ytFn(a)를 따른다.
@@ -499,21 +485,11 @@ function curvedWallGeometry(rA, rB, aFrom, aTo, ytFn, segs = 96, ybFn = () => 0)
   return geo;
 }
 
-// 곡선 난간(아크형): 상단 손잡이·바닥 레일 + 세로 난간살.
-function arcRailing(w, M, r, aFrom, aTo, floorY, h = 1.02) {
-  const top = [], bot = [];
-  for (let i = 0; i <= 48; i++) { const a = aFrom + (aTo - aFrom) * i / 48; top.push(new THREE.Vector3(STAIR.cx + r * Math.sin(a), floorY + h, STAIR.cz + r * Math.cos(a))); bot.push(new THREE.Vector3(STAIR.cx + r * Math.sin(a), floorY + .06, STAIR.cz + r * Math.cos(a))); }
-  w.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(top), 96, .03, 10), M.gold));
-  w.scene.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bot), 96, .022, 8), M.gold));
-  const N = Math.max(6, Math.round(Math.abs(aTo - aFrom) * r / .3));
-  for (let i = 0; i <= N; i++) { const a = aFrom + (aTo - aFrom) * i / N, x = STAIR.cx + r * Math.sin(a), z = STAIR.cz + r * Math.cos(a); rod(w, new THREE.Vector3(x, floorY, z), new THREE.Vector3(x, floorY + h, z), .016, M.gold, 6); }
-}
-
 // 반원 계단(180°). 배치·치수는 위 STAIR 상수와 정확히 같아야 보행 로직이 맞는다.
-// 모든 층이 같은 자리에서 같은 모양의 계단을 쓴다: baseLevel 층 로비 왼쪽 앞(입구, s=0)에서 반원을 돌아
-// 오른쪽 앞(상단 출구, s=steps)에서 z=cz 지름선을 넘어 baseLevel+1 층 로비 바닥으로 곧장 걸어 나간다.
+// 모든 층이 같은 자리에서 같은 모양의 계단을 쓴다: 뒷벽(z=cz=-18) 바깥 계단실의 왼쪽 앞(입구, s=0)에서 반원을 돌아
+// 오른쪽 앞(상단 출구, s=steps)에서 z=cz 지름선을 넘어 baseLevel+1 층 로비 바닥으로 아치 개구부를 지나 걸어 나간다.
 // 중앙 기둥 없이 반원형으로 트인 중앙 공간(웰)을 안쪽·바깥쪽 곡면 난간벽이 감싸고, 대리석 디딤판이 반원을 따라 오른다.
-// 상단 출구는 계단 전체 폭(rIn..rOut = 1.8m)이 활짝 열려 있다 — 바깥 난간벽도 inner wall과 같은 z=cz 선에서 끝난다.
+// 입구·상단 출구는 모두 계단 전체 폭(rIn..rOut = 1.8m)이고, 뒷벽의 아치형 개구부(REAR_ARCH, 폭 1.8m)와 정확히 겹친다.
 export function buildStaircase(w, M, baseLevel = 0) {
   const base = floorY(baseLevel), top = floorY(baseLevel + 1);
   const { cx, cz, rIn, rOut, wallT, wallH, steps, rise, delta, a0 } = STAIR;
@@ -560,31 +536,29 @@ export function buildStaircase(w, M, baseLevel = 0) {
   newel(rIn - wallT / 2, a0 - Math.PI, top, wallH + .2); newel(rOut + wallT / 2, Math.PI / 2, top, wallH + .24); // 상단 출구 좌우 두 끝
 }
 
-// ---- 로비(계단홀) 헬퍼: 모든 층이 같은 z=-18…-6 로비를 쓴다 ----
-// 위층 바닥이 덮는 층(1층)의 로비 천장: 반원 계단이 지나가는 구멍(r<rOut, z<cz)을 뚫은 따뜻한 실내 천장.
-function foyerWellCeiling(w, M, y0 = 0) {
-  const { rOut, cz } = STAIR, halfX = 6, sh = new THREE.Shape();
-  // 바깥 윤곽: 로비 전체(z=-18…-6) 직사각형. 안쪽 구멍: 반원 계단이 지나가는 반원(r<rOut, z<cz) — 지름선(z=cz)에서 닫는다.
+// ---- 로비 헬퍼: 모든 층이 같은 z=-18…-6 로비를 쓴다. 계단은 이제 뒷벽(z=-18) 바깥 계단실에만 있다 ----
+// 위층 바닥이 덮는 층(1층)의 로비 천장: 로비 전체(z=-18…-6)를 빈틈없이 덮는 따뜻한 실내 천장(계단 구멍 없음).
+function foyerCeiling(w, M, y0 = 0) {
+  const halfX = 6, sh = new THREE.Shape();
   sh.moveTo(-halfX, -18); sh.lineTo(halfX, -18); sh.lineTo(halfX, -6); sh.lineTo(-halfX, -6); sh.lineTo(-halfX, -18);
-  const hole = new THREE.Path(); hole.moveTo(rOut, cz); hole.absarc(0, cz, rOut, 0, -Math.PI, true); hole.lineTo(rOut, cz); sh.holes.push(hole);
-  const geo = new THREE.ExtrudeGeometry(sh, { depth: .14, bevelEnabled: false, curveSegments: 64 });
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: .14, bevelEnabled: false });
   geo.rotateX(Math.PI / 2);
   const mesh = new THREE.Mesh(geo, M.ceiling); mesh.position.set(0, CEIL_H + .14 + y0, 0); mesh.castShadow = false; mesh.receiveShadow = true; mesh.name = 'foyer-ceiling'; w.scene.add(mesh);
   const b = (...a) => { const m = w.box(...a); m.castShadow = false; return m; };
-  // 앞쪽 띠(z=-12…-6)의 천장 디테일: 가로 보 · 중앙 발광 패널 · 측면 코브 조명.
-  for (const z of [-10.2, -7.8]) b(11.7, .15, .15, M.ivory, 0, CEIL_H - .075 + y0, z);
-  b(3.2, .03, 3.4, M.ceilGlow, 0, CEIL_H - .015 + y0, -9.2);
+  // 로비 전체를 고르게 덮는 가로 보 · 중앙 발광 패널 · 골드 테두리 · 측면 코브 조명.
+  for (const z of [-16.2, -13.8, -11.4, -9.0, -6.6]) b(11.7, .15, .15, M.ivory, 0, CEIL_H - .075 + y0, z);
+  b(2.9, .03, 8.6, M.ceilGlow, 0, CEIL_H - .015 + y0, -11.4);
   for (const s of [-1, 1]) {
-    b(3.4, .05, .07, M.gold, 0, CEIL_H - .04 + y0, -9.2 + s * 1.78);
-    b(.07, .05, 3.55, M.gold, s * 1.68, CEIL_H - .04 + y0, -9.2);
-    b(.09, .06, 5.2, M.cove, s * 5.74, CEIL_H - .21 + y0, -9.2);
+    b(3.1, .05, .07, M.gold, 0, CEIL_H - .04 + y0, -11.4 + s * 4.38);
+    b(.07, .05, 8.85, M.gold, s * 1.55, CEIL_H - .04 + y0, -11.4);
+    b(.09, .06, 11.2, M.cove, s * 5.74, CEIL_H - .21 + y0, -11.4);
   }
 }
 // 위층이 덮는 로비: 좌우 벽(평면 마감) + 따뜻한 천장. 바닥은 층에 따라 따로 깔린다(1층은 아래에서, 위층은 upperFloorSlab).
 function coveredFoyer(w, M, y0 = 0) {
   const b = (...a) => { const m = w.box(...a); m.castShadow = false; return m; };
   for (const s of [-1, 1]) { b(.16, CEIL_H, 12, M.flatWall, s * 6, y0 + CEIL_H / 2, -12); b(1.2, .12, 12, M.ivory, s * 5.4, y0 + CEIL_H - .1, -12); }
-  foyerWellCeiling(w, M, y0);
+  foyerCeiling(w, M, y0);
 }
 // 최상층 로비: 같은 로비를 유리 볼트로 덮는다(하늘 채광).
 function topFoyer(w, M, y0 = 0) {
@@ -592,21 +566,94 @@ function topFoyer(w, M, y0 = 0) {
   for (const s of [-1, 1]) { b(.16, H, 12, M.flatWall, s * 6, y0 + H / 2, -12); b(1.2, .12, 12, M.ivory, s * 5.4, y0 + H - .04, -12); }
   addVault(w, M, -12, 12, [-17.5, -14.75, -12, -9.25, -6.5], y0);
 }
-// 위층(2층 이상) 로비 바닥 슬래브: z -18…-6 전체에서 반원 계단이 지나가는 구멍(r<rOut, z<cz)만 뺀 대리석 바닥.
-// 구멍 둘레에는 골드 아크 난간, 지름선(z=cz)에는 웰 보호 난간을 세운다. 위로 계단이 더 있는 층은 왼쪽 입구를 열어 둔다.
-function upperFloorSlab(w, M, level, hasStairAbove) {
-  const y = floorY(level), { cz, rOut, rIn, wallT, a0, halfX } = STAIR, sh = new THREE.Shape();
-  // 바깥 윤곽: 로비 전체(z=-18…-6) 직사각형. 안쪽 구멍: 반원 계단이 지나가는 반원(r<rOut, z<cz) — 지름선(z=cz)에서 닫는다.
-  // (1층 로비 천장 foyerWellCeiling 과 똑같은 구멍이라 계단이 위층 바닥을 뚫고 그대로 올라온다.)
+// 위층(2층 이상) 로비 바닥 슬래브: z -18…-6 로비 전체를 빈틈없이 덮는 대리석 바닥(계단 구멍·난간 없음 — 계단은 뒷벽 바깥).
+function upperFloorSlab(w, M, level) {
+  const y = floorY(level), halfX = 6, sh = new THREE.Shape();
   sh.moveTo(-halfX, -18); sh.lineTo(halfX, -18); sh.lineTo(halfX, -6); sh.lineTo(-halfX, -6); sh.lineTo(-halfX, -18);
-  const hole = new THREE.Path(); hole.moveTo(rOut, cz); hole.absarc(0, cz, rOut, 0, -Math.PI, true); hole.lineTo(rOut, cz); sh.holes.push(hole);
-  const geo = new THREE.ExtrudeGeometry(sh, { depth: .22, bevelEnabled: false, curveSegments: 64 });
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: .22, bevelEnabled: false });
   geo.rotateX(Math.PI / 2);
   const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 12, uv.getY(i) / 12); // 방 바닥과 같은 대리석 타일 크기
   const slab = new THREE.Mesh(geo, M.floor); slab.position.set(0, y, 0); slab.castShadow = false; slab.receiveShadow = true; slab.name = `floor-${level + 1}f`; w.scene.add(slab);
-  arcRailing(w, M, rOut + .06, a0, Math.PI / 2, y); // 구멍 가장자리 보호 난간(상단 출구 오른쪽 끝까지)
-  if (hasStairAbove) railing(w, M, -(rIn - wallT / 2), cz, rIn - wallT / 2, cz, y); // 웰 위 지름선만 (왼쪽은 위층 계단 입구)
-  else railing(w, M, -(rOut + .06), cz, rIn - wallT / 2, cz, y); // 최상층: 웰 + 아래 계단이 올라오는 왼쪽 입구까지 막는다
+}
+
+// ---- 뒷벽(z=-18) 아치형 개구부 + 바깥 계단실 ----
+// 아치 꼭대기까지의 높이(그 층 바닥 기준): spring + rise = 3.4m
+// 로비 쪽·계단실 쪽 양면에 같은 아키볼트(브러시드 앤틱 골드 + 아이보리 몰딩)를 두른다. 전시실 포털(z=-6)과 같은 톤.
+function rearArchTrim(w, M, xc, baseY) {
+  const { halfW: hw, spring, rise, depth } = REAR_ARCH;
+  const zF = -18 + depth / 2; // 로비 쪽 벽면 (-17.9)
+  const zB = -18 - depth / 2; // 계단실 쪽 벽면 (-18.1)
+  const arcPts = (rx, ry, z) => { const p = []; for (let i = 0; i <= 48; i++) { const t = Math.PI * (1 - i / 48); p.push(new THREE.Vector3(xc + rx * Math.cos(t), baseY + spring + ry * Math.sin(t), z)); } return new THREE.CatmullRomCurve3(p); };
+  const tube = (rx, ry, z, r, mat) => { const m = new THREE.Mesh(new THREE.TubeGeometry(arcPts(rx, ry, z), 48, r, 8), mat); m.castShadow = false; w.scene.add(m); return m; };
+  // 양면 아키볼트: 안쪽 골드 + 바깥 아이보리
+  tube(hw + .02, rise + .02, zF + .04, .045, M.gold); tube(hw + .14, rise + .14, zF + .02, .06, M.ivory);
+  tube(hw + .02, rise + .02, zB - .04, .045, M.gold); tube(hw + .14, rise + .14, zB - .02, .06, M.ivory);
+  // 계단실 쪽 세로 몰딩(기둥 없이 얇게)
+  for (const s of [-1, 1]) {
+    for (const [r, mat, off, d] of [[.045, M.gold, .02, .04], [.06, M.ivory, .14, .02]]) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(r, r, spring, 8), mat); leg.position.set(xc + s * (hw + off), baseY + spring / 2, zB - d); leg.castShadow = false; w.scene.add(leg);
+    }
+  }
+  // 로비 쪽 원기둥 두 짝 — 전시실 포털(z=-6)의 기둥과 같은 아이보리 기둥 + 골드 링 + 캐피탈
+  for (const s of [-1, 1]) {
+    const x = xc + s * (hw + .17), z = zF + .21;
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(.105, .12, spring, 20), M.ivory); col.position.set(x, baseY + spring / 2, z); w.scene.add(col);
+    for (const [yy, rad] of [[.09, .155], [spring - .1, .135]]) { const ring = new THREE.Mesh(new THREE.TorusGeometry(rad, .03, 8, 24), M.gold); ring.rotation.x = Math.PI / 2; ring.position.set(x, baseY + yy, z); w.scene.add(ring); }
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(.16, .105, .13, 20), M.ivory); cap.position.set(x, baseY + spring + .05, z); w.scene.add(cap);
+  }
+}
+// 뒷벽 한 층 밴드(y0…y0+bandH)를 세우고, 그 층에서 통행하는 아치 개구부만 뚫는다:
+// 왼쪽 아치(level < topLevel) = 위층으로 오르는 계단 입구, 오른쪽 아치(level > 0) = 아래층에서 올라온 계단 출구.
+// 개구부 폭·위치는 REAR_ARCH 하나로 모든 층이 같고, 계단(STAIR)의 양 끝 폭(rIn..rOut)과 정확히 맞물린다.
+function rearWallBand(w, M, level, topLevel, y0, bandH) {
+  const { cx, halfW: hw, spring, rise, depth } = REAR_ARCH;
+  const sh = new THREE.Shape();
+  sh.moveTo(-6, 0); sh.lineTo(6, 0); sh.lineTo(6, bandH); sh.lineTo(-6, bandH); sh.lineTo(-6, 0);
+  const sides = [];
+  if (level < topLevel) sides.push(-1); // 왼쪽: 위층으로 오르는 입구
+  if (level > 0) sides.push(1);         // 오른쪽: 아래층에서 올라온 출구
+  for (const s of sides) {
+    const xc = s * cx, p = new THREE.Path();
+    p.moveTo(xc - hw, 0); p.lineTo(xc - hw, spring);
+    p.absellipse(xc, spring, hw, rise, Math.PI, 0, true);
+    p.lineTo(xc + hw, 0); p.closePath(); sh.holes.push(p);
+  }
+  const geo = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false, curveSegments: 40 });
+  { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 6, uv.getY(i) / 6.5); } // 벽 plaster 타일 크기를 로비 벽과 맞춘다
+  const wall = new THREE.Mesh(geo, M.plaster); wall.position.set(0, y0, -18 - depth / 2); wall.castShadow = false; wall.receiveShadow = true; wall.name = `rear-wall-${level}`; w.scene.add(wall);
+  for (const s of sides) rearArchTrim(w, M, s * cx, y0);
+}
+// 뒷벽(z=-18) 바깥·별도 계단실(z < -18): 반원 계단이 펼쳐지는 180° 반원형 방.
+// 외벽(후면·좌우)·바닥·최상부 유리 볼트까지 빈틈없이 마감해 하늘/배경이 새지 않게 하고,
+// 층마다 같은 자리에 계단을 하나씩 올린다(3·4층 확장 시에도 이 함수 그대로).
+function buildStairHall(w, M, floors) {
+  const topLevel = floors.length - 1;
+  const { halfX, zMin, wallT, topClear } = STAIR_HALL;
+  const zCenter = (-18 + zMin) / 2;           // 계단실 중심 z (-20.3)
+  const len = -18 - zMin;                     // 내부 깊이 (4.6)
+  const spring = floorY(topLevel) + topClear; // 최상부 채광(유리 볼트)이 시작되는 높이
+  const crown = spring + 1;                   // 유리 볼트 꼭대기
+  const wallTop = spring + .36;               // 유리 볼트가 좌우 외벽 안쪽 면을 지나는 높이보다 높게 마감
+  const b = (...a) => { const m = w.box(...a); m.castShadow = false; return m; };
+  // 1) 바닥 — 로비(z=-18)에서 이어지는 크림 대리석(12m 로비 바닥과 같은 타일 크기로 UV 보정)
+  {
+    const geo = new THREE.BoxGeometry(halfX * 2 + wallT * 2, .22, len + wallT);
+    const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (halfX * 2 + wallT * 2) / 12, uv.getY(i) * (len + wallT) / 12);
+    const floor = new THREE.Mesh(geo, M.floor); floor.position.set(0, -.12, -18 - (len + wallT) / 2); floor.castShadow = false; floor.receiveShadow = true; floor.name = 'stair-hall-floor'; w.scene.add(floor);
+  }
+  // 2) 좌우 외벽 · 후면 외벽 — 블러시 베네치안 회벽 + 아이보리 걸레받이 + 얇은 골드 라인 + 크라운 몰딩
+  for (const s of [-1, 1]) {
+    b(wallT, wallTop, len + wallT, M.plaster, s * (halfX + wallT / 2), wallTop / 2, -18 - (len + wallT) / 2);
+    b(.04, .34, len - .12, M.ivory, s * (halfX - .02), .17, zCenter);
+    b(.02, .028, len - .12, M.gold, s * (halfX - .05), .36, zCenter);
+    b(.10, .12, len - .1, M.ivory, s * (halfX - .05), wallTop - .5, zCenter);
+  }
+  b(halfX * 2 + wallT * 2, crown + .14, wallT, M.plaster, 0, (crown + .14) / 2, zMin - wallT / 2); // 후면은 유리 볼트 꼭대기보다 높게 막는다
+  b(halfX * 2 - .12, .34, .04, M.ivory, 0, .17, zMin + .02);
+  b(halfX * 2 - .12, .028, .02, M.gold, 0, .36, zMin + .045);
+  b(halfX * 2 - .1, .12, .1, M.ivory, 0, wallTop - .5, zMin + .05);
+  // 3) 최상부 채광: 유리 볼트 + 리브(최상층 로비 볼트와 같은 단면) — 위로 트인 계단실을 하늘빛으로 밝힌다.
+  addVault(w, M, zCenter, len, [zCenter - 1.45, zCenter, zCenter + 1.45], spring - (H - .04));
 }
 
 // floors: 아래층부터 위층 순서의 배열 [{ level, id, rooms, title:{subtitle,name} }].
@@ -625,11 +672,16 @@ export function buildShell(w, M, floors, settings) {
       const wire = new THREE.Mesh(new THREE.CylinderGeometry(.008, .008, ceilTop - (y + y0), 6), M.gold); wire.position.set(x, (ceilTop + y + y0) / 2, zc); w.scene.add(wire);
     }
   };
-  // 뒤쪽 벽(z=-18): 1층부터 최상층 벽 상단까지 이어지는 한 장의 벽. 웰컴 사인은 1층 부분에 걸린다.
+  // 뒤쪽 벽(z=-18): 여러 층이면 층별 아치 밴드로 세우고 그 바깥(z<-18)에 별도 계단실을 만든다. 단층이면 기존의 한 장 벽.
   const backH = floorY(topLevel) + H;
-  b(12, backH, .2, M.plaster, 0, backH / 2, -18);
-  if (floors.length > 1) welcomeSign(w, M, -18, settings, { x: -2.2, y: 5.0, scale: .54 }); // 반원 계단 곡면 벽 위로 비쳐 보이게 왼쪽·위쪽에 줄여서
-  else welcomeSign(w, M, -18, settings);
+  if (floors.length > 1) {
+    for (const f of floors) rearWallBand(w, M, f.level, topLevel, floorY(f.level), f.level === topLevel ? H : FLOOR_HEIGHT);
+    buildStairHall(w, M, floors);
+    welcomeSign(w, M, -18, settings, { x: 0, y: 4.4, scale: .6 }); // 왼쪽 아치(꼭대기 3.4m)와 겹치지 않게 벽 중앙·아치 위쪽에
+  } else {
+    b(12, backH, .2, M.plaster, 0, backH / 2, -18);
+    welcomeSign(w, M, -18, settings);
+  }
 
   for (const f of floors) {
     const level = f.level, y0 = floorY(level), isTop = level === topLevel, rooms = f.rooms, n = rooms.length;
@@ -638,7 +690,7 @@ export function buildShell(w, M, floors, settings) {
       if (floors.length > 1) { b(12, .22, 12, M.floor, 0, -.12, -12); coveredFoyer(w, M, y0); }
       else bay(w, M, -12, 12, [-2.2, 0, 2.2], false, true); // 단층: 기존 1층 로비(전체 유리 볼트)
     } else {
-      upperFloorSlab(w, M, level, level < topLevel);
+      upperFloorSlab(w, M, level);
       if (isTop) topFoyer(w, M, y0); else coveredFoyer(w, M, y0);
     }
     // ---- 입구 포털(z=-6): 로비에서 앞쪽(+z)으로 ROOM 01 ----
@@ -650,7 +702,7 @@ export function buildShell(w, M, floors, settings) {
       if (i < n - 1) portal(w, M, z + 6, rooms[i + 1], rooms[i], y0);
     }
     b(12, isTop ? H : CEIL_H, .2, M.plaster, 0, (isTop ? H : CEIL_H) / 2 + y0, n * 12 - 6);
-    // ---- 위층으로 오르는 반원 계단 (최상층에는 없다) ----
+  // ---- 위층으로 오르는 반원 계단 (최상층에는 없다): 뒷벽 바깥 계단실 안에 층마다 같은 자리로 하나씩 ----
     if (level < topLevel) buildStaircase(w, M, level);
   }
 }
