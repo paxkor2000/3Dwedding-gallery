@@ -26,6 +26,21 @@ const isTouchUI = () => matchMedia('(pointer: coarse)').matches || innerWidth < 
 const SITE_BASE = location.pathname.includes('/admin') ? `${location.pathname.split('/admin')[0]}/` : location.pathname.slice(0, location.pathname.lastIndexOf('/') + 1);
 const ADMIN_ROUTE = location.pathname.replace(/\/index\.html$/,'').replace(/\/$/,'').endsWith('/admin');
 const STORAGE_KEY = 'wedding-museum-content-v1';
+// ---- 그래픽 품질 프리셋(저사양 GPU 최적화) ----
+// balanced(기본): 블룸 절반 해상도 · pixelRatio 1.25 · 그림자 1024 · anisotropy 4
+// high: 원래 화질(풀 해상도 블룸 · pixelRatio 1.7 · 그림자 2048 · anisotropy 8), smooth: 블룸·그림자 끔 · pixelRatio 1.0
+const QUALITY_STORAGE_KEY='wedding-gallery-quality-v1';
+const QUALITY_PRESETS={
+ smooth:{label:'부드럽게',pixelRatioCap:1.0,bloom:false,bloomScale:.5,shadowMap:0,anisotropy:2},
+ balanced:{label:'균형',pixelRatioCap:1.25,bloom:true,bloomScale:.5,shadowMap:1024,anisotropy:4},
+ high:{label:'고화질',pixelRatioCap:1.7,bloom:true,bloomScale:1,shadowMap:2048,anisotropy:8}
+};
+const QUALITY_CYCLE=['balanced','high','smooth'];
+let qualityMode='balanced';
+try{const storedQuality=localStorage.getItem(QUALITY_STORAGE_KEY);if(storedQuality&&QUALITY_PRESETS[storedQuality])qualityMode=storedQuality;}catch{}
+const qualityPreset=()=>QUALITY_PRESETS[qualityMode]||QUALITY_PRESETS.balanced;
+// 실시간 조명 풀: 가까운 조명만 고정 크기 풀에 배정한다(라이트 개수가 항상 같아 셰이더 재컴파일·스터터가 없다).
+const POINT_LIGHT_POOL=8,SPOT_LIGHT_POOL=2;
 const ROOM_DEFAULTS = [
   {id:'beginning',name:'처음 만난 날',subtitle:'ROOM 01 · THE BEGINNING',description:'서로를 알아가며 천천히 마음을 나누기 시작한 시간',center:0,accent:'#d8c3a1',published:true},
   {id:'our-days',name:'함께한 날들',subtitle:'ROOM 02 · OUR DAYS',description:'여행과 데이트, 평범해서 더 소중했던 하루들',center:12,accent:'#c4b7a0',published:true},
@@ -415,10 +430,12 @@ function cameraFovFor(){
 }
 function startMuseum(){
  museumStarting=true;world=null;
- app.innerHTML=`<section class="app-shell"><div class="canvas-wrap" id="canvas-wrap"></div><div class="hud" id="hud"><div class="topbar"><a class="brand-chip brand-link" id="museum-invite-link" href="${escapeHtml(content.settings.introLinkUrl||'#')}" target="_blank" rel="noopener"${content.settings.introLinkUrl?'':' aria-disabled="true"'}>청첩장 보기</a><div class="room-chip" id="room-label"><strong>ROOM 01</strong>천천히 둘러보세요</div></div><div class="bottom-hint" id="near-hint">WASD 또는 방향키로 전시관을 둘러보세요</div><div class="mobile-pad" id="mobile-pad" aria-label="이동 조이스틱"><div class="joystick-knob" id="joystick-knob"></div></div><div class="joystick-toasts" id="joystick-toasts" role="status" aria-live="polite"><div class="joystick-toast">조이스틱을 움직여 캐릭터를 이동하세요</div></div><div class="look-toast" id="look-toast" role="status" aria-live="polite"><span class="look-toast-text">화면터치로 시점을 바꿀수 있습니다</span><div class="swipe-guide" aria-hidden="true"><span class="swipe-finger"></span></div></div><div class="bottom-controls"><button class="hud-btn hidden" id="restart-credits">크레디트 다시 보기</button><button class="hud-btn hidden" id="credits-toggle">일시정지</button><button class="hud-btn hidden" id="museum-sound-toggle">♪　소리 켜기</button></div></div><section class="controls-modal" id="controls-modal" role="dialog" aria-modal="true" aria-labelledby="controls-title"><div class="controls-panel"><p class="eyebrow">WELCOME TO THE GALLERY</p><h2 id="controls-title">천천히 둘러보세요</h2><p class="controls-intro"><strong>키보드</strong>나 <strong>터치</strong>로 캐릭터를 움직여<br>전시관을 관람할 수 있어요.</p><div class="control-list"><div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span class="key-or">또는</span><kbd>방향키</kbd><span class="key-desc">이동</span></div><div><kbd>SHIFT</kbd><span class="key-desc">누른 채 이동 시 속도 1.5배</span></div><div><kbd>마우스 드래그</kbd><span class="key-desc">시선 둘러보기</span></div><div><kbd>E 또는 SPACE</kbd><span class="key-desc">가까운 사진 보기</span></div><div><kbd>마우스휠</kbd><span class="key-or">또는</span><kbd>터치 제스처</kbd><span class="key-desc">화면 확대/축소</span></div></div><button class="primary-btn" id="close-controls">전시관 둘러보기</button></div></section><div id="modal-root"></div></section>`;
+ app.innerHTML=`<section class="app-shell"><div class="canvas-wrap" id="canvas-wrap"></div><div class="hud" id="hud"><div class="topbar"><a class="brand-chip brand-link" id="museum-invite-link" href="${escapeHtml(content.settings.introLinkUrl||'#')}" target="_blank" rel="noopener"${content.settings.introLinkUrl?'':' aria-disabled="true"'}>청첩장 보기</a><div class="room-chip" id="room-label"><strong>ROOM 01</strong>천천히 둘러보세요</div></div><div class="bottom-hint" id="near-hint">WASD 또는 방향키로 전시관을 둘러보세요</div><div class="mobile-pad" id="mobile-pad" aria-label="이동 조이스틱"><div class="joystick-knob" id="joystick-knob"></div></div><div class="joystick-toasts" id="joystick-toasts" role="status" aria-live="polite"><div class="joystick-toast">조이스틱을 움직여 캐릭터를 이동하세요</div></div><div class="look-toast" id="look-toast" role="status" aria-live="polite"><span class="look-toast-text">화면터치로 시점을 바꿀수 있습니다</span><div class="swipe-guide" aria-hidden="true"><span class="swipe-finger"></span></div></div><div class="bottom-controls"><button class="hud-btn" id="quality-toggle" title="그래픽 품질: 균형 → 고화질 → 부드럽게">그래픽 · 균형</button><button class="hud-btn hidden" id="restart-credits">크레디트 다시 보기</button><button class="hud-btn hidden" id="credits-toggle">일시정지</button><button class="hud-btn hidden" id="museum-sound-toggle">♪　소리 켜기</button></div></div><section class="controls-modal" id="controls-modal" role="dialog" aria-modal="true" aria-labelledby="controls-title"><div class="controls-panel"><p class="eyebrow">WELCOME TO THE GALLERY</p><h2 id="controls-title">천천히 둘러보세요</h2><p class="controls-intro"><strong>키보드</strong>나 <strong>터치</strong>로 캐릭터를 움직여<br>전시관을 관람할 수 있어요.</p><div class="control-list"><div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span class="key-or">또는</span><kbd>방향키</kbd><span class="key-desc">이동</span></div><div><kbd>SHIFT</kbd><span class="key-desc">누른 채 이동 시 속도 1.5배</span></div><div><kbd>마우스 드래그</kbd><span class="key-desc">시선 둘러보기</span></div><div><kbd>E 또는 SPACE</kbd><span class="key-desc">가까운 사진 보기</span></div><div><kbd>마우스휠</kbd><span class="key-or">또는</span><kbd>터치 제스처</kbd><span class="key-desc">화면 확대/축소</span></div></div><button class="primary-btn" id="close-controls">전시관 둘러보기</button></div></section><div id="modal-root"></div></section>`;
   // Begin optimized-image preloading while the controls guide is visible; the gallery reuses the same queued URLs.
   preloadMuseumImages();
   try{world=new MuseumWorld(document.getElementById('canvas-wrap'));}catch(err){console.error('WebGL init failed',err);museumStarting=false;galleryFallback();return;}
+  const qualityBtn=document.getElementById('quality-toggle');
+  if(qualityBtn){qualityBtn.textContent=`그래픽 · ${qualityPreset().label}`;qualityBtn.onclick=()=>{if(!world)return;const next=QUALITY_CYCLE[(QUALITY_CYCLE.indexOf(qualityMode)+1)%QUALITY_CYCLE.length];world.applyQuality(next);qualityBtn.textContent=`그래픽 · ${QUALITY_PRESETS[next].label}`;toast(`그래픽: ${QUALITY_PRESETS[next].label}`);};}
   document.getElementById('museum-sound-toggle').onclick=toggleBackgroundMusic;
   document.getElementById('restart-credits').onclick=()=>{if(world)world.restartCredits();};
   document.getElementById('credits-toggle').onclick=()=>{if(world)world.toggleCreditsPause();};
@@ -436,35 +453,98 @@ function placeholderTexture(label,index){
 class MuseumWorld{
  constructor(container){
   this.container=container;this.scene=new THREE.Scene();this.scene.background=skyTexture();this.scene.fog=new THREE.Fog('#fbe9f3',28,80);this.obstacles=[];
-  this.touch=isTouchUI();this.pixelRatioCap=this.touch?1.5:1.7;this.reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;this.camera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,.1,120);this.renderer=new THREE.WebGLRenderer({antialias:innerWidth>700,alpha:false});this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.pixelRatioCap));this.renderer.setSize(innerWidth,innerHeight);this.renderer.shadowMap.enabled=innerWidth>700;this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.045;container.appendChild(this.renderer.domElement);this.scene.environment=makeEnvironment(this.renderer);this.scene.environmentIntensity=.34;this.M=makeMaterials();{const maxAniso=Math.min(8,this.renderer.capabilities.getMaxAnisotropy());for(const m of Object.values(this.M))for(const k of ['map','roughnessMap','bumpMap']){const t=m[k];if(t){t.anisotropy=maxAniso;t.needsUpdate=true;}}}{const env=this.scene.environment,set=(m,i)=>{m.envMap=env;m.envMapIntensity=i;m.needsUpdate=true;};set(this.M.gold,1.85);set(this.M.floor,.5);set(this.M.marble,.65);set(this.M.porcelain,.8);set(this.M.champagne,1.0);}
+  this.touch=isTouchUI();this.quality=qualityPreset();this.pixelRatioCap=this.quality.pixelRatioCap;this.reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;this.camera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,.1,120);this.renderer=new THREE.WebGLRenderer({antialias:innerWidth>700,alpha:false});this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.pixelRatioCap));this.renderer.setSize(innerWidth,innerHeight);this.renderer.shadowMap.enabled=innerWidth>700&&this.quality.shadowMap>0;this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.045;container.appendChild(this.renderer.domElement);this.scene.environment=makeEnvironment(this.renderer);this.scene.environmentIntensity=.34;this.M=makeMaterials();this.applyAnisotropy(this.quality.anisotropy);{const env=this.scene.environment,set=(m,i)=>{m.envMap=env;m.envMapIntensity=i;m.needsUpdate=true;};set(this.M.gold,1.85);set(this.M.floor,.5);set(this.M.marble,.65);set(this.M.porcelain,.8);set(this.M.champagne,1.0);}
   this.clock=new THREE.Clock();this.keys={};this.yaw=0;this.pitch=-.06;this.drag=null;this.nearPhoto=null;this.photoMeshes=[];this.opened=false;this.helpOpen=true;this.creditsActive=false;this.creditsPaused=false;this.creditsStarted=false;this.creditsFrameTimer=0;this.creditOffset=0;this.creditLines=[];this.creditDisplays={};this.creditSpaceId='main';this.activeFinalSpace=null;this.touchVector={x:0,y:0};this.player={x:0,z:-9.8,y:0,level:0};this.stairS=null;this.stairBase=0;this.dividerZs=(()=>{const maxN=Math.max(...activeFloors().map(f=>f.rooms.length)),zs=[];for(let i=0;i<maxN;i++)zs.push((i-1)*12+6);return zs;})();this.animateId=0;this.photoTex=new THREE.TextureLoader();this.initLights();this.buildArchitecture();this.buildCharacter();this.applyShadowPolicy();this.initAmbient();this.initPostProcessing();this.bind();this.resize();this.loop();
  }
  createSkyTexture(){const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=512;const ctx=canvas.getContext('2d');const sky=ctx.createLinearGradient(0,0,0,512);sky.addColorStop(0,'#4c91d1');sky.addColorStop(.38,'#9dc9ed');sky.addColorStop(.72,'#e4f0f6');sky.addColorStop(1,'#f8f8f3');ctx.fillStyle=sky;ctx.fillRect(0,0,1024,512);for(let i=0;i<9;i++){const x=75+i*123,y=80+(i%3)*55,cloud=ctx.createRadialGradient(x,y,3,x,y,62);cloud.addColorStop(0,'rgba(255,255,255,.82)');cloud.addColorStop(.55,'rgba(255,255,255,.45)');cloud.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=cloud;ctx.fillRect(x-70,y-42,140,84);}const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.mapping=THREE.EquirectangularReflectionMapping;return texture;}
  initLights(){
   // Cool-blush hemisphere fill + warm golden-ivory key with soft shadows + gentle warm rim light for 3D depth.
   this.scene.add(new THREE.HemisphereLight('#fff4fc','#bfa0bd',.67));
-  const key=new THREE.DirectionalLight('#fff2ee',1.95);key.castShadow=this.renderer.shadowMap.enabled;key.shadow.mapSize.set(2048,2048);
+  const key=new THREE.DirectionalLight('#fff2ee',1.95);key.castShadow=this.renderer.shadowMap.enabled;const shadowSize=this.quality.shadowMap||1024;key.shadow.mapSize.set(shadowSize,shadowSize);
   const sc=key.shadow.camera;sc.left=-9;sc.right=9;sc.top=9;sc.bottom=-9;sc.near=1;sc.far=100;
   key.shadow.bias=-.00035;key.shadow.normalBias=.024;key.shadow.radius=4;key.position.set(-6,13,-5);this.scene.add(key,key.target);this.keyLight=key;
   const rim=new THREE.DirectionalLight('#fff0e4',.48);rim.position.set(5,9,7);this.scene.add(rim,rim.target);this.rimLight=rim;
+  // 2026-12-29 저사양 최적화: 방마다 PointLight 2개(1·2층 합계 22개)를 전부 상시 켜 두면 프래그먼트 셰이더가 매 픽셀마다 22개 조명을 계산한다.
+  // 조명의 원래 정의(위치·색·세기·거리·깜빡임 위상)는 그대로 두고, 플레이어에게 가까운 것부터 POINT_LIGHT_POOL개를 고정 크기 풀에 배정해 옮긴다.
+  // 풀 크기는 항상 같아서 visible을 껐다 켜는 방식과 달리 셰이더 재컴파일·스터터가 없고, 보고 있는 방 주변의 조명 값은 원래와 같다.
+  this.lightDefs={point:[],spot:[]};
   const floors=activeFloors(),lightRooms=floors.flatMap(f=>f.rooms.map((_,i)=>({z:i*12,y:floorY(f.level)})));
-  this.roomLights=[];for(const room of lightRooms)for(const x of [-2.6,2.6]){const l=new THREE.PointLight('#ffe4e6',7.6,16,2);l.position.set(x,4.3+room.y,room.z);l.userData.base=7.6;l.userData.phase=((room.z*.31+x*.7)%6.283);this.roomLights.push(l);this.scene.add(l);}
+  for(const room of lightRooms)for(const x of [-2.6,2.6]){const base=7.6;this.lightDefs.point.push({color:'#ffe4e6',base,distance:16,phase:((room.z*.31+x*.7)%6.283),pos:new THREE.Vector3(x,4.3+room.y,room.z)});}
   // 층마다 로비를 부드럽게 비추는 따뜻한 보조 조명(1층은 위층이 덮어도 어둡지 않게, 2층은 천장까지 밝게).
-  for(const f of floors){const y0=floorY(f.level);for(const [x,y,z,base] of [[0,y0+4.2,-14.4,4.2],[0,y0+4.4,-8.4,4.6]]){const l=new THREE.PointLight('#ffe9dc',base,15,2);l.position.set(x,y,z);l.userData.base=base;l.userData.phase=x*.7+z*.3;this.roomLights.push(l);this.scene.add(l);}}
+  for(const f of floors){const y0=floorY(f.level);for(const [x,y,z,base] of [[0,y0+4.2,-14.4,4.2],[0,y0+4.4,-8.4,4.6]])this.lightDefs.point.push({color:'#ffe9dc',base,distance:15,phase:x*.7+z*.3,pos:new THREE.Vector3(x,y,z)});}
   // 뒷선(z=-18) 바깥 오픈 계단실(z<-18): 층별 계단 조명 + 최상부 유리 볼트 아래 채광 — 계단을 조각처럼 밝게 비춘다.
-  if(hasSecondFloor()){const tl=topLevel(),hallLights=[];for(let lv=0;lv<tl;lv++)hallLights.push([0,floorY(lv)+4.4,STAIR.cz-2.0,4.6]);hallLights.push([0,floorY(tl)+STAIR_HALL.topClear-.9,STAIR.cz-2.2,4.4]);for(const [x,y,z,base] of hallLights){const l=new THREE.PointLight('#ffe6d6',base,16,2);l.position.set(x,y,z);l.userData.base=base;l.userData.phase=x*.7+z*.3;this.roomLights.push(l);this.scene.add(l);}}
+  if(hasSecondFloor()){const tl=topLevel(),hallLights=[];for(let lv=0;lv<tl;lv++)hallLights.push([0,floorY(lv)+4.4,STAIR.cz-2.0,4.6]);hallLights.push([0,floorY(tl)+STAIR_HALL.topClear-.9,STAIR.cz-2.2,4.4]);for(const [x,y,z,base] of hallLights)this.lightDefs.point.push({color:'#ffe6d6',base,distance:16,phase:x*.7+z*.3,pos:new THREE.Vector3(x,y,z)});}
+  // 풀: PointLight 8개 + SpotLight 2개(대자보)만 만들어 두고, 매 프레임 가까운 정의를 배정한다(updateLightPool).
+  this.roomLights=[];for(let i=0;i<Math.min(POINT_LIGHT_POOL,this.lightDefs.point.length);i++){const l=new THREE.PointLight('#ffe4e6',0,16,2);l.userData.base=0;l.userData.phase=0;this.roomLights.push(l);this.scene.add(l);}
+  this.spotLights=[];for(let i=0;i<SPOT_LIGHT_POOL;i++){const l=new THREE.SpotLight('#fff3e6',0,6,Math.PI/9,.7,1.6);l.castShadow=false;this.spotLights.push(l);this.scene.add(l,l.target);}
  }
+
  initAmbient(){try{this.ambient=createAmbient({scene:this.scene,rooms:content.rooms,secondSpace:content.secondSpace?.enabled?content.secondSpace:null,isMobile:this.touch,reducedMotion:this.reducedMotion});}catch(err){console.warn('[ambient] disabled',err);this.ambient=null;}}
- initPostProcessing(){
-  this.composer=null;this.bloomPass=null;
+ initPostProcessing(){this.composer=null;this.bloomPass=null;this.buildComposer();}
+ buildComposer(){
+  if(!this.quality.bloom)return;
   try{
    const composer=new EffectComposer(this.renderer);composer.addPass(new RenderPass(this.scene,this.camera));
-   const size=this.renderer.getDrawingBufferSize(new THREE.Vector2());
    // High threshold + low strength: only HDR highlights (pearls, flames, picture lights, crystal) bloom softly.
-   const bloom=new UnrealBloomPass(new THREE.Vector2(size.x,size.y),this.touch?.13:.16,.38,1.45);composer.addPass(bloom);composer.addPass(new OutputPass());
+   // 블룸은 흐릿한 광택이라 해상도를 낮춰도 시각 차이가 거의 없다: 균형·부드럽게는 절반 해상도(픽셀 부하 1/4), 고화질만 원래 해상도.
+   const size=this.renderer.getDrawingBufferSize(new THREE.Vector2()),bs=this.quality.bloomScale;
+   const bloom=new UnrealBloomPass(new THREE.Vector2(Math.max(2,Math.round(size.x*bs)),Math.max(2,Math.round(size.y*bs))),this.touch?.13:.16,.38,1.45);composer.addPass(bloom);composer.addPass(new OutputPass());
    this.composer=composer;this.bloomPass=bloom;
   }catch(err){console.warn('[post] bloom disabled; using plain render',err);this.composer=null;this.bloomPass=null;}
  }
+ setBloom(on){
+  if(on){if(!this.composer)this.buildComposer();}
+  else if(this.composer){this.composer.dispose?.();this.composer=null;this.bloomPass=null;this.renderer.setRenderTarget(null);}
+ }
+ applyAnisotropy(value){
+  const a=Math.min(value,this.renderer.capabilities.getMaxAnisotropy());this.maxAniso=a;
+  for(const m of Object.values(this.M))for(const k of ['map','roughnessMap','bumpMap']){const t=m[k];if(t&&t.anisotropy!==a){t.anisotropy=a;t.needsUpdate=true;}}
+ }
+ // 화질 전환: 균형(기본) → 고화질 → 부드럽게. 사용자가 버튼을 누를 때만 호출된다.
+ applyQuality(mode){
+  const next=QUALITY_PRESETS[mode];if(!next||!this.renderer)return;
+  qualityMode=mode;try{localStorage.setItem(QUALITY_STORAGE_KEY,mode);}catch{}
+  this.quality=next;this.pixelRatioCap=next.pixelRatioCap;
+  const shadowOn=innerWidth>700&&next.shadowMap>0;
+  if(this.keyLight){
+   const size=next.shadowMap||1024;
+   if(this.keyLight.shadow.mapSize.x!==size){this.keyLight.shadow.mapSize.set(size,size);if(this.keyLight.shadow.map){this.keyLight.shadow.map.dispose();this.keyLight.shadow.map=null;}}
+   this.keyLight.castShadow=shadowOn;
+  }
+  if(this.renderer.shadowMap.enabled!==shadowOn){
+   this.renderer.shadowMap.enabled=shadowOn;
+   // 그림자 개수가 바뀌면 셰이더를 다시 준비해야 한다(버튼을 누를 때 한 번만 일어나도록 평소에는 건드리지 않는다).
+   this.scene.traverse(o=>{if(o.isMesh&&o.material){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{m.needsUpdate=true;});}});
+  }
+  this.applyAnisotropy(next.anisotropy);
+  this.setBloom(next.bloom);
+  this.resize();
+ }
+ // 가까운 조명만 고정 크기 풀에 배정한다(정의의 위치·색·세기·거리·깜빡임 위상을 그대로 복사).
+ updateLightPool(){
+  const defs=this.lightDefs;if(!defs)return;
+  const t=this.elapsed||0,flick=this.reducedMotion?0:.04,px=this.player.x,py=this.player.y+1.4,pz=this.player.z,last=this._lightPoolAt;
+  if(!last||Math.abs(last.x-px)+Math.abs(last.y-py)+Math.abs(last.z-pz)>.1){
+   this._lightPoolAt={x:px,y:py,z:pz};
+   const rank=list=>list.map((d,i)=>{const dx=d.pos.x-px,dy=d.pos.y-py,dz=d.pos.z-pz;return [dx*dx+dy*dy+dz*dz,i];}).sort((a,b)=>a[0]-b[0]).map(v=>v[1]);
+   this._lightPoolOrder={point:rank(defs.point),spot:rank(defs.spot)};
+  }
+  const order=this._lightPoolOrder,pointLights=this.roomLights||[];
+  for(let k=0;k<pointLights.length;k++){
+   const light=pointLights[k],di=order.point[k],def=di===undefined?null:defs.point[di];
+   if(!def){light.userData.base=0;light.intensity=0;continue;}
+   if(light.userData.defIndex!==di){light.userData.defIndex=di;light.position.copy(def.pos);light.color.set(def.color);light.distance=def.distance;light.userData.base=def.base;light.userData.phase=def.phase;}
+   light.intensity=def.base*(1+flick*Math.sin(t*.62+def.phase));
+  }
+  const spotLights=this.spotLights||[];
+  for(let k=0;k<spotLights.length;k++){
+   const light=spotLights[k],di=order.spot[k],def=di===undefined?null:defs.spot[di];
+   if(!def){light.userData.base=0;light.intensity=0;continue;}
+   if(light.userData.defIndex!==di){light.userData.defIndex=di;light.position.copy(def.pos);light.target.position.copy(def.target);light.color.set(def.color);light.distance=def.distance;light.angle=def.angle;light.penumbra=def.penumbra;light.decay=def.decay;light.userData.base=def.base;}
+   light.intensity=def.base;
+  }
+ }
+
  updateGlow(dt,t){const k=1-Math.exp(-7*dt),still=this.reducedMotion?0:1;for(const item of this.photoMeshes){const fr=item.frame||{},cone=fr.spotCone||null,pool=fr.floorPool||null;if(!item.highlight&&!item.wallWash&&!item.glow&&!cone&&!pool)continue;const target=item===this.nearPhoto?1:0,cur=item._glow||0,g=cur+(target-cur)*k;item._glow=g;const ph=fr.phase||0;if(item.highlight)item.highlight.material.opacity=.24*g;if(item.wallWash&&item.wallWash.material)item.wallWash.material.color.setScalar(1+.32*g);if(item.glow&&item.glow.userData.base)item.glow.material.color.copy(item.glow.userData.base).multiplyScalar(1+.4*g);if(cone){cone.material.opacity=.54*g*(1+.12*still*Math.sin(t*1.35+ph));cone.visible=g>.005;}if(pool){pool.material.opacity=.62*g*(1+.14*still*Math.sin(t*1.05+ph+1.2));pool.visible=g>.005;}}}
  updateCharacterFx(dt,t){if(!this.eyes.length)return;let b=1;if(!this.reducedMotion){if(this.blinkStart<0&&t>=this.nextBlink){this.blinkStart=t;this.nextBlink=t+3.5+Math.random()*2.2;}if(this.blinkStart>=0){const u=(t-this.blinkStart)/.17;if(u>=1)this.blinkStart=-1;else b=1-.92*Math.sin(Math.PI*u);}}for(const e of this.eyes)e.scale.y=b;}
  mat(color,rough=.8,metal=0){return new THREE.MeshStandardMaterial({color,roughness:rough,metalness:metal});}
@@ -558,7 +638,8 @@ class MuseumWorld{
    const title=String(entry.title||'').trim(),body=String(entry.body||'').trim(),data={title:title||'대자보',body:body||'내용을 준비하고 있어요',placeholder:!title&&!body};
    const x=side*3.9,z=-6.15,faceOffset=-1,board=createPosterBoard(this.M,data);
    board.group.position.set(x,baseY,z);board.group.rotation.y=Math.PI;this.scene.add(board.group);
-   const spot=new THREE.SpotLight('#fff3e6',14,6,Math.PI/9,.7,1.6);spot.position.set(x,baseY+1.9,z+faceOffset*.9);spot.target.position.set(x,baseY,z);spot.castShadow=false;this.scene.add(spot,spot.target);
+   // 대자보 스포트라이트는 풀(2개)에 배정할 정의로만 남긴다(4개 상시 → 플레이어에게 가까운 2개만 활성).
+   this.lightDefs.spot.push({color:'#fff3e6',base:14,distance:6,angle:Math.PI/9,penumbra:.7,decay:1.6,pos:new THREE.Vector3(x,baseY+1.9,z+faceOffset*.9),target:new THREE.Vector3(x,baseY,z)});
    const item={kind:'poster',data,group:board.group,image:board.image,highlight:board.highlight,frame:board.frame,position:new THREE.Vector3(x,baseY,z+faceOffset*.7),width:POSTER_W,height:POSTER_H,roomIndex:0,spaceId:isTwin?'space2':'main'};
    this.photoMeshes.push(item);document.fonts?.ready.then(()=>setPosterText(item,data));
   }
@@ -732,7 +813,7 @@ class MuseumWorld{
   window.addEventListener('resize',this.onResize=()=>this.resize());
  }
  tapPhoto(clientX,clientY){if(!isTouchUI())return;const rect=this.renderer.domElement.getBoundingClientRect();const pointer=new THREE.Vector2((clientX-rect.left)/rect.width*2-1,-((clientY-rect.top)/rect.height)*2+1),ray=new THREE.Raycaster();ray.setFromCamera(pointer,this.camera);const hits=ray.intersectObjects(this.photoMeshes.map(i=>i.image),false);if(hits.length){const found=this.photoMeshes.find(i=>i.image===hits[0].object);if(found&&this.nearPhoto===found)this.openPhoto(found);}}
- resize(){if(!this.renderer)return;this.camera.aspect=innerWidth/innerHeight;this.camera.fov=cameraFovFor();this.camera.updateProjectionMatrix();const pr=Math.min(devicePixelRatio,this.pixelRatioCap||1.7);this.renderer.setPixelRatio(pr);this.renderer.setSize(innerWidth,innerHeight);if(this.composer){this.composer.setPixelRatio(pr);this.composer.setSize(innerWidth,innerHeight);if(this.bloomPass&&this.touch)this.bloomPass.setSize(Math.max(2,Math.round(innerWidth*pr*.5)),Math.max(2,Math.round(innerHeight*pr*.5)));}}
+ resize(){if(!this.renderer)return;this.camera.aspect=innerWidth/innerHeight;this.camera.fov=cameraFovFor();this.camera.updateProjectionMatrix();const pr=Math.min(devicePixelRatio,this.pixelRatioCap||1.25);this.renderer.setPixelRatio(pr);this.renderer.setSize(innerWidth,innerHeight);if(this.composer){this.composer.setPixelRatio(pr);this.composer.setSize(innerWidth,innerHeight);if(this.bloomPass){const bs=this.quality?.bloomScale??.5;this.bloomPass.setSize(Math.max(2,Math.round(innerWidth*pr*bs)),Math.max(2,Math.round(innerHeight*pr*bs)));}}}
  stairPolar(x,z){const dx=x-STAIR.cx,dz=z-STAIR.cz;let p=Math.atan2(dx,dz);if(p<0)p+=TWO_PI;return {r:Math.hypot(dx,dz),p};}
  // 그 각도의 계단 높이(연속) — 계단이 시작하는 층(base) 기준 높이. 절대 높이는 floorY(base)+stairRad(a).
  stairRad(a){return THREE.MathUtils.clamp((STAIR.a0-a)/Math.PI,0,1)*FLOOR_HEIGHT;}
@@ -868,7 +949,7 @@ class MuseumWorld{
   if(hasSecondFloor()&&!this.cameraFree(desired.x,desired.y,desired.z)){const camDist=this.zoomDistance||Number(content.settings.cameraDistance)||3.8;let free=false;
    for(let k=.92;k>=.14;k-=.06){const px=THREE.MathUtils.clamp(target.x-forward.x*camDist*k,-5.3,5.3),pz=THREE.MathUtils.clamp(target.z-forward.z*camDist*k,minCameraZ,maxCameraZ);if(this.cameraFree(px,desired.y,pz)){desired.x=px;desired.z=pz;free=true;break;}}
    if(!free){if(inHall){desired.x=0;desired.z=Math.max(minCameraZ,STAIR.cz-1.55);}else desired.z=Math.max(desired.z,STAIR.cz+.45);}}
-  this.camera.position.lerp(desired,1-Math.exp(-6*dt));const look=target.clone().add(new THREE.Vector3(Math.sin(this.yaw)*5,Math.sin(this.pitch)*4,Math.cos(this.yaw)*5));this.camera.lookAt(look);this.elapsed=(this.elapsed||0)+dt;if(this.ambient)this.ambient.update(dt,this.elapsed,this.player.z);if(!this.reducedMotion)animateObjetGlow(this.elapsed);this.updateGlow(dt,this.elapsed);if(!this.reducedMotion){for(const l of this.roomLights||[])l.intensity=l.userData.base*(1+.04*Math.sin(this.elapsed*.62+l.userData.phase));}this.updateCharacterFx(dt,this.elapsed);if(this.composer){try{this.composer.render(dt);}catch(err){console.warn('[post] composer failed; reverting to plain render',err);this.composer=null;this.bloomPass=null;this.renderer.setRenderTarget(null);this.renderer.render(this.scene,this.camera);}}else this.renderer.render(this.scene,this.camera);}}
+  this.camera.position.lerp(desired,1-Math.exp(-6*dt));const look=target.clone().add(new THREE.Vector3(Math.sin(this.yaw)*5,Math.sin(this.pitch)*4,Math.cos(this.yaw)*5));this.camera.lookAt(look);this.elapsed=(this.elapsed||0)+dt;if(this.ambient)this.ambient.update(dt,this.elapsed,this.player.z);if(!this.reducedMotion)animateObjetGlow(this.elapsed);this.updateGlow(dt,this.elapsed);this.updateLightPool();this.updateCharacterFx(dt,this.elapsed);if(this.composer){try{this.composer.render(dt);}catch(err){console.warn('[post] composer failed; reverting to plain render',err);this.composer=null;this.bloomPass=null;this.renderer.setRenderTarget(null);this.renderer.render(this.scene,this.camera);}}else this.renderer.render(this.scene,this.camera);}}
  dispose(){cancelAnimationFrame(this.animateId);window.removeEventListener('keydown',this.onKeyDown);window.removeEventListener('keyup',this.onKeyUp);window.removeEventListener('blur',this.onBlur);window.removeEventListener('resize',this.onResize);this.composer?.dispose?.();this.ambient?.dispose?.();this.renderer.dispose();this.photoMeshes.forEach(p=>{p.image.material.map?.dispose();});}
 }
 
