@@ -1,8 +1,4 @@
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { makeMaterials, makeEnvironment, skyTexture, buildShell, H as ROOM_H, FLOOR_HEIGHT, floorY, STAIR, REAR_ARCH, STAIR_HALL } from './gallery-arch.js';
 import { buildObjets, blobTexture, animateObjetGlow } from './gallery-objects.js';
 import { createAmbient } from './gallery-ambient.js';
@@ -26,19 +22,9 @@ const isTouchUI = () => matchMedia('(pointer: coarse)').matches || innerWidth < 
 const SITE_BASE = location.pathname.includes('/admin') ? `${location.pathname.split('/admin')[0]}/` : location.pathname.slice(0, location.pathname.lastIndexOf('/') + 1);
 const ADMIN_ROUTE = location.pathname.replace(/\/index\.html$/,'').replace(/\/$/,'').endsWith('/admin');
 const STORAGE_KEY = 'wedding-museum-content-v1';
-// ---- 그래픽 품질 프리셋(저사양 GPU 최적화) ----
-// balanced(기본): 블룸 절반 해상도 · pixelRatio 1.25 · 그림자 1024 · anisotropy 4
-// high: 원래 화질(풀 해상도 블룸 · pixelRatio 1.7 · 그림자 2048 · anisotropy 8), smooth: 블룸·그림자 끔 · pixelRatio 1.0
-const QUALITY_STORAGE_KEY='wedding-gallery-quality-v1';
-const QUALITY_PRESETS={
- smooth:{label:'부드럽게',pixelRatioCap:1.0,bloom:false,bloomScale:.5,shadowMap:0,anisotropy:2},
- balanced:{label:'균형',pixelRatioCap:1.25,bloom:true,bloomScale:.5,shadowMap:1024,anisotropy:4},
- high:{label:'고화질',pixelRatioCap:1.7,bloom:true,bloomScale:1,shadowMap:2048,anisotropy:8}
-};
-const QUALITY_CYCLE=['balanced','high','smooth'];
-let qualityMode='balanced';
-try{const storedQuality=localStorage.getItem(QUALITY_STORAGE_KEY);if(storedQuality&&QUALITY_PRESETS[storedQuality])qualityMode=storedQuality;}catch{}
-const qualityPreset=()=>QUALITY_PRESETS[qualityMode]||QUALITY_PRESETS.balanced;
+// ---- 그래픽 품질: '부드럽게' 고정 (토글·저장 없음) ----
+// 블룸 끔(직접 렌더) · pixelRatio 1.0 · 그림자 맵 끔 · anisotropy 2 · 조명 풀은 PointLight 8 + SpotLight 2 고정
+const FIXED_QUALITY={pixelRatioCap:1.0,bloom:false,shadowMap:0,anisotropy:2};
 // 실시간 조명 풀: 가까운 조명만 고정 크기 풀에 배정한다(라이트 개수가 항상 같아 셰이더 재컴파일·스터터가 없다).
 const POINT_LIGHT_POOL=8,SPOT_LIGHT_POOL=2;
 const ROOM_DEFAULTS = [
@@ -299,7 +285,7 @@ function preloadMuseumImages(){
  });
  pumpGalleryImageQueue();
 }
-function textureFromImage(img){const tex=new THREE.Texture(img);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4;tex.needsUpdate=true;return tex;}
+function textureFromImage(img){const tex=new THREE.Texture(img);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=2;tex.needsUpdate=true;return tex;}
 // Load the optimized WebP first; if the image proxy is unavailable, fall back to the public source URL candidates.
 function loadPhotoTexture(raw,onLoad,onFail){
  const optimized=optimizedPhotoUrl(raw);
@@ -430,12 +416,10 @@ function cameraFovFor(){
 }
 function startMuseum(){
  museumStarting=true;world=null;
- app.innerHTML=`<section class="app-shell"><div class="canvas-wrap" id="canvas-wrap"></div><div class="hud" id="hud"><div class="topbar"><a class="brand-chip brand-link" id="museum-invite-link" href="${escapeHtml(content.settings.introLinkUrl||'#')}" target="_blank" rel="noopener"${content.settings.introLinkUrl?'':' aria-disabled="true"'}>청첩장 보기</a><div class="room-chip" id="room-label"><strong>ROOM 01</strong>천천히 둘러보세요</div></div><div class="bottom-hint" id="near-hint">WASD 또는 방향키로 전시관을 둘러보세요</div><div class="mobile-pad" id="mobile-pad" aria-label="이동 조이스틱"><div class="joystick-knob" id="joystick-knob"></div></div><div class="joystick-toasts" id="joystick-toasts" role="status" aria-live="polite"><div class="joystick-toast">조이스틱을 움직여 캐릭터를 이동하세요</div></div><div class="look-toast" id="look-toast" role="status" aria-live="polite"><span class="look-toast-text">화면터치로 시점을 바꿀수 있습니다</span><div class="swipe-guide" aria-hidden="true"><span class="swipe-finger"></span></div></div><div class="bottom-controls"><button class="hud-btn" id="quality-toggle" title="그래픽 품질: 균형 → 고화질 → 부드럽게">그래픽 · 균형</button><button class="hud-btn hidden" id="restart-credits">크레디트 다시 보기</button><button class="hud-btn hidden" id="credits-toggle">일시정지</button><button class="hud-btn hidden" id="museum-sound-toggle">♪　소리 켜기</button></div></div><section class="controls-modal" id="controls-modal" role="dialog" aria-modal="true" aria-labelledby="controls-title"><div class="controls-panel"><p class="eyebrow">WELCOME TO THE GALLERY</p><h2 id="controls-title">천천히 둘러보세요</h2><p class="controls-intro"><strong>키보드</strong>나 <strong>터치</strong>로 캐릭터를 움직여<br>전시관을 관람할 수 있어요.</p><div class="control-list"><div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span class="key-or">또는</span><kbd>방향키</kbd><span class="key-desc">이동</span></div><div><kbd>SHIFT</kbd><span class="key-desc">누른 채 이동 시 속도 1.5배</span></div><div><kbd>마우스 드래그</kbd><span class="key-desc">시선 둘러보기</span></div><div><kbd>E 또는 SPACE</kbd><span class="key-desc">가까운 사진 보기</span></div><div><kbd>마우스휠</kbd><span class="key-or">또는</span><kbd>터치 제스처</kbd><span class="key-desc">화면 확대/축소</span></div></div><button class="primary-btn" id="close-controls">전시관 둘러보기</button></div></section><div id="modal-root"></div></section>`;
+ app.innerHTML=`<section class="app-shell"><div class="canvas-wrap" id="canvas-wrap"></div><div class="hud" id="hud"><div class="topbar"><a class="brand-chip brand-link" id="museum-invite-link" href="${escapeHtml(content.settings.introLinkUrl||'#')}" target="_blank" rel="noopener"${content.settings.introLinkUrl?'':' aria-disabled="true"'}>청첩장 보기</a><div class="room-chip" id="room-label"><strong>ROOM 01</strong>천천히 둘러보세요</div></div><div class="bottom-hint" id="near-hint">WASD 또는 방향키로 전시관을 둘러보세요</div><div class="mobile-pad" id="mobile-pad" aria-label="이동 조이스틱"><div class="joystick-knob" id="joystick-knob"></div></div><div class="joystick-toasts" id="joystick-toasts" role="status" aria-live="polite"><div class="joystick-toast">조이스틱을 움직여 캐릭터를 이동하세요</div></div><div class="look-toast" id="look-toast" role="status" aria-live="polite"><span class="look-toast-text">화면터치로 시점을 바꿀수 있습니다</span><div class="swipe-guide" aria-hidden="true"><span class="swipe-finger"></span></div></div><div class="bottom-controls"><button class="hud-btn hidden" id="restart-credits">크레디트 다시 보기</button><button class="hud-btn hidden" id="credits-toggle">일시정지</button><button class="hud-btn hidden" id="museum-sound-toggle">♪　소리 켜기</button></div></div><section class="controls-modal" id="controls-modal" role="dialog" aria-modal="true" aria-labelledby="controls-title"><div class="controls-panel"><p class="eyebrow">WELCOME TO THE GALLERY</p><h2 id="controls-title">천천히 둘러보세요</h2><p class="controls-intro"><strong>키보드</strong>나 <strong>터치</strong>로 캐릭터를 움직여<br>전시관을 관람할 수 있어요.</p><div class="control-list"><div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span class="key-or">또는</span><kbd>방향키</kbd><span class="key-desc">이동</span></div><div><kbd>SHIFT</kbd><span class="key-desc">누른 채 이동 시 속도 1.5배</span></div><div><kbd>마우스 드래그</kbd><span class="key-desc">시선 둘러보기</span></div><div><kbd>E 또는 SPACE</kbd><span class="key-desc">가까운 사진 보기</span></div><div><kbd>마우스휠</kbd><span class="key-or">또는</span><kbd>터치 제스처</kbd><span class="key-desc">화면 확대/축소</span></div></div><button class="primary-btn" id="close-controls">전시관 둘러보기</button></div></section><div id="modal-root"></div></section>`;
   // Begin optimized-image preloading while the controls guide is visible; the gallery reuses the same queued URLs.
   preloadMuseumImages();
   try{world=new MuseumWorld(document.getElementById('canvas-wrap'));}catch(err){console.error('WebGL init failed',err);museumStarting=false;galleryFallback();return;}
-  const qualityBtn=document.getElementById('quality-toggle');
-  if(qualityBtn){qualityBtn.textContent=`그래픽 · ${qualityPreset().label}`;qualityBtn.onclick=()=>{if(!world)return;const next=QUALITY_CYCLE[(QUALITY_CYCLE.indexOf(qualityMode)+1)%QUALITY_CYCLE.length];world.applyQuality(next);qualityBtn.textContent=`그래픽 · ${QUALITY_PRESETS[next].label}`;toast(`그래픽: ${QUALITY_PRESETS[next].label}`);};}
   document.getElementById('museum-sound-toggle').onclick=toggleBackgroundMusic;
   document.getElementById('restart-credits').onclick=()=>{if(world)world.restartCredits();};
   document.getElementById('credits-toggle').onclick=()=>{if(world)world.toggleCreditsPause();};
@@ -453,8 +437,8 @@ function placeholderTexture(label,index){
 class MuseumWorld{
  constructor(container){
   this.container=container;this.scene=new THREE.Scene();this.scene.background=skyTexture();this.scene.fog=new THREE.Fog('#fbe9f3',28,80);this.obstacles=[];
-  this.touch=isTouchUI();this.quality=qualityPreset();this.pixelRatioCap=this.quality.pixelRatioCap;this.reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;this.camera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,.1,120);this.renderer=new THREE.WebGLRenderer({antialias:innerWidth>700,alpha:false});this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.pixelRatioCap));this.renderer.setSize(innerWidth,innerHeight);this.renderer.shadowMap.enabled=innerWidth>700&&this.quality.shadowMap>0;this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.045;container.appendChild(this.renderer.domElement);this.scene.environment=makeEnvironment(this.renderer);this.scene.environmentIntensity=.34;this.M=makeMaterials();this.applyAnisotropy(this.quality.anisotropy);{const env=this.scene.environment,set=(m,i)=>{m.envMap=env;m.envMapIntensity=i;m.needsUpdate=true;};set(this.M.gold,1.85);set(this.M.floor,.5);set(this.M.marble,.65);set(this.M.porcelain,.8);set(this.M.champagne,1.0);}
-  this.clock=new THREE.Clock();this.keys={};this.yaw=0;this.pitch=-.06;this.drag=null;this.nearPhoto=null;this.photoMeshes=[];this.opened=false;this.helpOpen=true;this.creditsActive=false;this.creditsPaused=false;this.creditsStarted=false;this.creditsFrameTimer=0;this.creditOffset=0;this.creditLines=[];this.creditDisplays={};this.creditSpaceId='main';this.activeFinalSpace=null;this.touchVector={x:0,y:0};this.player={x:0,z:-9.8,y:0,level:0};this.stairS=null;this.stairBase=0;this.dividerZs=(()=>{const maxN=Math.max(...activeFloors().map(f=>f.rooms.length)),zs=[];for(let i=0;i<maxN;i++)zs.push((i-1)*12+6);return zs;})();this.animateId=0;this.photoTex=new THREE.TextureLoader();this.initLights();this.buildArchitecture();this.buildCharacter();this.applyShadowPolicy();this.initAmbient();this.initPostProcessing();this.bind();this.resize();this.loop();
+  this.touch=isTouchUI();this.quality=FIXED_QUALITY;this.pixelRatioCap=FIXED_QUALITY.pixelRatioCap;this.reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;this.camera=new THREE.PerspectiveCamera(66,innerWidth/innerHeight,.1,120);this.renderer=new THREE.WebGLRenderer({antialias:innerWidth>700,alpha:false});this.renderer.setPixelRatio(Math.min(devicePixelRatio,this.pixelRatioCap));this.renderer.setSize(innerWidth,innerHeight);this.renderer.shadowMap.enabled=false;this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;this.renderer.outputColorSpace=THREE.SRGBColorSpace;this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.045;container.appendChild(this.renderer.domElement);this.scene.environment=makeEnvironment(this.renderer);this.scene.environmentIntensity=.34;this.M=makeMaterials();this.applyAnisotropy(this.quality.anisotropy);{const env=this.scene.environment,set=(m,i)=>{m.envMap=env;m.envMapIntensity=i;m.needsUpdate=true;};set(this.M.gold,1.85);set(this.M.floor,.5);set(this.M.marble,.65);set(this.M.porcelain,.8);set(this.M.champagne,1.0);}
+  this.clock=new THREE.Clock();this.keys={};this.yaw=0;this.pitch=-.06;this.drag=null;this.nearPhoto=null;this.photoMeshes=[];this.opened=false;this.helpOpen=true;this.creditsActive=false;this.creditsPaused=false;this.creditsStarted=false;this.creditsFrameTimer=0;this.creditOffset=0;this.creditLines=[];this.creditDisplays={};this.creditSpaceId='main';this.activeFinalSpace=null;this.touchVector={x:0,y:0};this.player={x:0,z:-9.8,y:0,level:0};this.stairS=null;this.stairBase=0;this.dividerZs=(()=>{const maxN=Math.max(...activeFloors().map(f=>f.rooms.length)),zs=[];for(let i=0;i<maxN;i++)zs.push((i-1)*12+6);return zs;})();this.animateId=0;this.photoTex=new THREE.TextureLoader();this.initLights();this.buildArchitecture();this.buildCharacter();this.applyShadowPolicy();this.initAmbient();this.bind();this.resize();this.loop();
  }
  createSkyTexture(){const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=512;const ctx=canvas.getContext('2d');const sky=ctx.createLinearGradient(0,0,0,512);sky.addColorStop(0,'#4c91d1');sky.addColorStop(.38,'#9dc9ed');sky.addColorStop(.72,'#e4f0f6');sky.addColorStop(1,'#f8f8f3');ctx.fillStyle=sky;ctx.fillRect(0,0,1024,512);for(let i=0;i<9;i++){const x=75+i*123,y=80+(i%3)*55,cloud=ctx.createRadialGradient(x,y,3,x,y,62);cloud.addColorStop(0,'rgba(255,255,255,.82)');cloud.addColorStop(.55,'rgba(255,255,255,.45)');cloud.addColorStop(1,'rgba(255,255,255,0)');ctx.fillStyle=cloud;ctx.fillRect(x-70,y-42,140,84);}const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;texture.mapping=THREE.EquirectangularReflectionMapping;return texture;}
  initLights(){
@@ -480,45 +464,9 @@ class MuseumWorld{
  }
 
  initAmbient(){try{this.ambient=createAmbient({scene:this.scene,rooms:content.rooms,secondSpace:content.secondSpace?.enabled?content.secondSpace:null,isMobile:this.touch,reducedMotion:this.reducedMotion});}catch(err){console.warn('[ambient] disabled',err);this.ambient=null;}}
- initPostProcessing(){this.composer=null;this.bloomPass=null;this.buildComposer();}
- buildComposer(){
-  if(!this.quality.bloom)return;
-  try{
-   const composer=new EffectComposer(this.renderer);composer.addPass(new RenderPass(this.scene,this.camera));
-   // High threshold + low strength: only HDR highlights (pearls, flames, picture lights, crystal) bloom softly.
-   // 블룸은 흐릿한 광택이라 해상도를 낮춰도 시각 차이가 거의 없다: 균형·부드럽게는 절반 해상도(픽셀 부하 1/4), 고화질만 원래 해상도.
-   const size=this.renderer.getDrawingBufferSize(new THREE.Vector2()),bs=this.quality.bloomScale;
-   const bloom=new UnrealBloomPass(new THREE.Vector2(Math.max(2,Math.round(size.x*bs)),Math.max(2,Math.round(size.y*bs))),this.touch?.13:.16,.38,1.45);composer.addPass(bloom);composer.addPass(new OutputPass());
-   this.composer=composer;this.bloomPass=bloom;
-  }catch(err){console.warn('[post] bloom disabled; using plain render',err);this.composer=null;this.bloomPass=null;}
- }
- setBloom(on){
-  if(on){if(!this.composer)this.buildComposer();}
-  else if(this.composer){this.composer.dispose?.();this.composer=null;this.bloomPass=null;this.renderer.setRenderTarget(null);}
- }
  applyAnisotropy(value){
   const a=Math.min(value,this.renderer.capabilities.getMaxAnisotropy());this.maxAniso=a;
   for(const m of Object.values(this.M))for(const k of ['map','roughnessMap','bumpMap']){const t=m[k];if(t&&t.anisotropy!==a){t.anisotropy=a;t.needsUpdate=true;}}
- }
- // 화질 전환: 균형(기본) → 고화질 → 부드럽게. 사용자가 버튼을 누를 때만 호출된다.
- applyQuality(mode){
-  const next=QUALITY_PRESETS[mode];if(!next||!this.renderer)return;
-  qualityMode=mode;try{localStorage.setItem(QUALITY_STORAGE_KEY,mode);}catch{}
-  this.quality=next;this.pixelRatioCap=next.pixelRatioCap;
-  const shadowOn=innerWidth>700&&next.shadowMap>0;
-  if(this.keyLight){
-   const size=next.shadowMap||1024;
-   if(this.keyLight.shadow.mapSize.x!==size){this.keyLight.shadow.mapSize.set(size,size);if(this.keyLight.shadow.map){this.keyLight.shadow.map.dispose();this.keyLight.shadow.map=null;}}
-   this.keyLight.castShadow=shadowOn;
-  }
-  if(this.renderer.shadowMap.enabled!==shadowOn){
-   this.renderer.shadowMap.enabled=shadowOn;
-   // 그림자 개수가 바뀌면 셰이더를 다시 준비해야 한다(버튼을 누를 때 한 번만 일어나도록 평소에는 건드리지 않는다).
-   this.scene.traverse(o=>{if(o.isMesh&&o.material){(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{m.needsUpdate=true;});}});
-  }
-  this.applyAnisotropy(next.anisotropy);
-  this.setBloom(next.bloom);
-  this.resize();
  }
  // 가까운 조명만 고정 크기 풀에 배정한다(정의의 위치·색·세기·거리·깜빡임 위상을 그대로 복사).
  updateLightPool(){
@@ -813,7 +761,7 @@ class MuseumWorld{
   window.addEventListener('resize',this.onResize=()=>this.resize());
  }
  tapPhoto(clientX,clientY){if(!isTouchUI())return;const rect=this.renderer.domElement.getBoundingClientRect();const pointer=new THREE.Vector2((clientX-rect.left)/rect.width*2-1,-((clientY-rect.top)/rect.height)*2+1),ray=new THREE.Raycaster();ray.setFromCamera(pointer,this.camera);const hits=ray.intersectObjects(this.photoMeshes.map(i=>i.image),false);if(hits.length){const found=this.photoMeshes.find(i=>i.image===hits[0].object);if(found&&this.nearPhoto===found)this.openPhoto(found);}}
- resize(){if(!this.renderer)return;this.camera.aspect=innerWidth/innerHeight;this.camera.fov=cameraFovFor();this.camera.updateProjectionMatrix();const pr=Math.min(devicePixelRatio,this.pixelRatioCap||1.25);this.renderer.setPixelRatio(pr);this.renderer.setSize(innerWidth,innerHeight);if(this.composer){this.composer.setPixelRatio(pr);this.composer.setSize(innerWidth,innerHeight);if(this.bloomPass){const bs=this.quality?.bloomScale??.5;this.bloomPass.setSize(Math.max(2,Math.round(innerWidth*pr*bs)),Math.max(2,Math.round(innerHeight*pr*bs)));}}}
+ resize(){if(!this.renderer)return;this.camera.aspect=innerWidth/innerHeight;this.camera.fov=cameraFovFor();this.camera.updateProjectionMatrix();const pr=Math.min(devicePixelRatio,this.pixelRatioCap||1.25);this.renderer.setPixelRatio(pr);this.renderer.setSize(innerWidth,innerHeight);}
  stairPolar(x,z){const dx=x-STAIR.cx,dz=z-STAIR.cz;let p=Math.atan2(dx,dz);if(p<0)p+=TWO_PI;return {r:Math.hypot(dx,dz),p};}
  // 그 각도의 계단 높이(연속) — 계단이 시작하는 층(base) 기준 높이. 절대 높이는 floorY(base)+stairRad(a).
  stairRad(a){return THREE.MathUtils.clamp((STAIR.a0-a)/Math.PI,0,1)*FLOOR_HEIGHT;}
@@ -949,8 +897,8 @@ class MuseumWorld{
   if(hasSecondFloor()&&!this.cameraFree(desired.x,desired.y,desired.z)){const camDist=this.zoomDistance||Number(content.settings.cameraDistance)||3.8;let free=false;
    for(let k=.92;k>=.14;k-=.06){const px=THREE.MathUtils.clamp(target.x-forward.x*camDist*k,-5.3,5.3),pz=THREE.MathUtils.clamp(target.z-forward.z*camDist*k,minCameraZ,maxCameraZ);if(this.cameraFree(px,desired.y,pz)){desired.x=px;desired.z=pz;free=true;break;}}
    if(!free){if(inHall){desired.x=0;desired.z=Math.max(minCameraZ,STAIR.cz-1.55);}else desired.z=Math.max(desired.z,STAIR.cz+.45);}}
-  this.camera.position.lerp(desired,1-Math.exp(-6*dt));const look=target.clone().add(new THREE.Vector3(Math.sin(this.yaw)*5,Math.sin(this.pitch)*4,Math.cos(this.yaw)*5));this.camera.lookAt(look);this.elapsed=(this.elapsed||0)+dt;if(this.ambient)this.ambient.update(dt,this.elapsed,this.player.z);if(!this.reducedMotion)animateObjetGlow(this.elapsed);this.updateGlow(dt,this.elapsed);this.updateLightPool();this.updateCharacterFx(dt,this.elapsed);if(this.composer){try{this.composer.render(dt);}catch(err){console.warn('[post] composer failed; reverting to plain render',err);this.composer=null;this.bloomPass=null;this.renderer.setRenderTarget(null);this.renderer.render(this.scene,this.camera);}}else this.renderer.render(this.scene,this.camera);}}
- dispose(){cancelAnimationFrame(this.animateId);window.removeEventListener('keydown',this.onKeyDown);window.removeEventListener('keyup',this.onKeyUp);window.removeEventListener('blur',this.onBlur);window.removeEventListener('resize',this.onResize);this.composer?.dispose?.();this.ambient?.dispose?.();this.renderer.dispose();this.photoMeshes.forEach(p=>{p.image.material.map?.dispose();});}
+  this.camera.position.lerp(desired,1-Math.exp(-6*dt));const look=target.clone().add(new THREE.Vector3(Math.sin(this.yaw)*5,Math.sin(this.pitch)*4,Math.cos(this.yaw)*5));this.camera.lookAt(look);this.elapsed=(this.elapsed||0)+dt;if(this.ambient)this.ambient.update(dt,this.elapsed,this.player.z);if(!this.reducedMotion)animateObjetGlow(this.elapsed);this.updateGlow(dt,this.elapsed);this.updateLightPool();this.updateCharacterFx(dt,this.elapsed);this.renderer.render(this.scene,this.camera);}}
+ dispose(){cancelAnimationFrame(this.animateId);window.removeEventListener('keydown',this.onKeyDown);window.removeEventListener('keyup',this.onKeyUp);window.removeEventListener('blur',this.onBlur);window.removeEventListener('resize',this.onResize);this.ambient?.dispose?.();this.renderer.dispose();this.photoMeshes.forEach(p=>{p.image.material.map?.dispose();});}
 }
 
 // Admin dashboard: content changes are public and intentionally unlocked for this first prototype.
