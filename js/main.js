@@ -697,8 +697,11 @@ class MuseumWorld{
   // Entry zoom: start far enough back that both notice boards on the passage walls are visible from the start position.
   this.zoomDistance=ENTRY_ZOOM_DISTANCE;
   this.zoomTo=d=>{this.zoomDistance=THREE.MathUtils.clamp(d,ZOOM_MIN,ZOOM_MAX);};
-  this.onKeyDown=e=>{const key=e.key.toLowerCase();if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(key))e.preventDefault();if(key==='escape'&&this.helpOpen){this.closeControls();return;}if(key==='escape'&&this.opened)this.closePhoto();if((key==='e'||key===' ')&&!this.opened&&!this.helpOpen){if(this.nearPhoto){e.preventDefault();this.openPhoto(this.nearPhoto);}}this.keys[key]=true;};
-  this.onKeyUp=e=>{this.keys[e.key.toLowerCase()]=false;};
+  // Keyboard: map by physical key (e.code) so WASD/E work regardless of Korean/English IME state; fall back to e.key.
+  const keyByCode={KeyW:'w',KeyA:'a',KeyS:'s',KeyD:'d',KeyE:'e',ArrowUp:'arrowup',ArrowDown:'arrowdown',ArrowLeft:'arrowleft',ArrowRight:'arrowright',Space:' ',ShiftLeft:'shift',ShiftRight:'shift',Escape:'escape'};
+  const keyOf=e=>keyByCode[e.code]||(e.key?e.key.toLowerCase():'');
+  this.onKeyDown=e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;const key=keyOf(e);if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(key))e.preventDefault();if(key==='escape'&&this.helpOpen){this.closeControls();return;}if(key==='escape'&&this.opened)this.closePhoto();if((key==='e'||key===' ')&&!this.opened&&!this.helpOpen){if(this.nearPhoto){e.preventDefault();this.openPhoto(this.nearPhoto);}}this.keys[key]=true;};
+  this.onKeyUp=e=>{this.keys[keyOf(e)]=false;};
   this.onBlur=()=>{this.keys={};this.touchVector={x:0,y:0};};window.addEventListener('keydown',this.onKeyDown);window.addEventListener('keyup',this.onKeyUp);window.addEventListener('blur',this.onBlur);
  // Android back button: an open photo/poster owns one history entry, so "back" closes the modal instead of leaving the page.
  this.modalHistory=false;this.ignorePop=false;
