@@ -615,18 +615,8 @@ class MuseumWorld{
   }
  }
  buildSculptures(spaceId='main'){
-  const isTwin=spaceId==='space2',galleryRooms=isTwin?content.secondSpace.rooms:content.rooms,palettes=[['#b35d47','#d6c0a1'],['#668ea0','#c7baa3'],['#bd8050','#879599'],['#a37b55','#c6b493']];
-  const pedestalMat=this.mat('#dedbd4',.42),baseMat=this.mat('#aaa7a0',.55,.12);
-  // The sculptural objet plinths (rings, heart, bouquet, candelabra, cloche) already occupy the side aisles;
-  // keeping a second pedestal at the same spot buried the objets, so only the planters below are added here.
-  // A few leafy planters soften the stone-and-concrete gallery without narrowing the central route.
-  // 2026-12-30 사용자 지시: 액자 앞 벽 동선을 막던 화분(±4.75, 방 중심±3.1)을 액자 없는 방 모서리(±5.42, 방 끝±5.3)로 옮긴다.
-  for(let roomIndex=0;roomIndex<galleryRooms.length;roomIndex++){
-   const yOff=floorY(isTwin?1:0),x=roomIndex%2===0?-5.42:5.42,z=roomIndex*12+(roomIndex%2===0?5.3:-5.3),pot=new THREE.Group();pot.position.set(x,yOff,z);this.scene.add(pot);
-   const clay=this.mat('#b58c68',.78),green=this.mat('#667d61',.82);const bowl=new THREE.Mesh(new THREE.CylinderGeometry(.34,.25,.48,12),clay);bowl.position.y=.24;pot.add(bowl);
-   for(let n=0;n<5;n++){const leaf=new THREE.Mesh(new THREE.SphereGeometry(.17,12,10),green);const angle=n*Math.PI*2/5;leaf.position.set(Math.cos(angle)*.22,.66+(n%2)*.12,Math.sin(angle)*.22);leaf.scale.set(.55,1.9,.48);leaf.rotation.z=Math.cos(angle)*.34;leaf.rotation.y=angle;pot.add(leaf);}
-   this.obstacles.push({x,z,radius:.48,floor:isTwin?'space2':'main'});
-  }
+  // 2026-12-30 사용자 지시: 갈색 테라코타 바닥 화분(초록 잎)만 모든 공간(1·2층 전 방)에서 충돌 원(obstacles)까지 완전히 제거했다.
+  // 받침대 오브제·꽃병(urn)·벤치·아치·액자는 그대로 유지한다.
  }
  buildCreditsDisplay(){
   const width=1200,height=840,brass=this.M.gold,dark=this.mat('#211c17',.55,.12),spaces=[{id:'main',rooms:content.rooms},{id:'space2',rooms:content.secondSpace?.enabled?content.secondSpace.rooms:null}].filter(item=>item.rooms);
