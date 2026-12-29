@@ -620,8 +620,9 @@ class MuseumWorld{
   // The sculptural objet plinths (rings, heart, bouquet, candelabra, cloche) already occupy the side aisles;
   // keeping a second pedestal at the same spot buried the objets, so only the planters below are added here.
   // A few leafy planters soften the stone-and-concrete gallery without narrowing the central route.
+  // 2026-12-30 사용자 지시: 액자 앞 벽 동선을 막던 화분(±4.75, 방 중심±3.1)을 액자 없는 방 모서리(±5.42, 방 끝±5.3)로 옮긴다.
   for(let roomIndex=0;roomIndex<galleryRooms.length;roomIndex++){
-   const yOff=floorY(isTwin?1:0),x=roomIndex%2===0?-4.75:4.75,z=roomIndex*12+(roomIndex%2===0?3.1:-3.1),pot=new THREE.Group();pot.position.set(x,yOff,z);this.scene.add(pot);
+   const yOff=floorY(isTwin?1:0),x=roomIndex%2===0?-5.42:5.42,z=roomIndex*12+(roomIndex%2===0?5.3:-5.3),pot=new THREE.Group();pot.position.set(x,yOff,z);this.scene.add(pot);
    const clay=this.mat('#b58c68',.78),green=this.mat('#667d61',.82);const bowl=new THREE.Mesh(new THREE.CylinderGeometry(.34,.25,.48,12),clay);bowl.position.y=.24;pot.add(bowl);
    for(let n=0;n<5;n++){const leaf=new THREE.Mesh(new THREE.SphereGeometry(.17,12,10),green);const angle=n*Math.PI*2/5;leaf.position.set(Math.cos(angle)*.22,.66+(n%2)*.12,Math.sin(angle)*.22);leaf.scale.set(.55,1.9,.48);leaf.rotation.z=Math.cos(angle)*.34;leaf.rotation.y=angle;pot.add(leaf);}
    this.obstacles.push({x,z,radius:.48,floor:isTwin?'space2':'main'});

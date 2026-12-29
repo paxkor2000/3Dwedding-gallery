@@ -353,8 +353,9 @@ export function buildObjets(w, M, rooms, collide, options = {}) {
       // 바닥 접지 그림자(블롭)도 사용자 지시로 제거 — 오브제 그림자 효과는 남기지 않는다.
     }
     // Tall floral urn near the wall.
-    // Kept clear of the side-wall frames (x=±5.89) and the partition-wing frames (x=±4, z≈6): placed at x≈±2.7, z≈±4.3.
-    const ux = ri % 2 === 0 ? -2.7 : 2.7, uz = ri * 12 + (ri % 2 === 0 ? 4.3 : -4.3), u = new THREE.Group(); u.position.set(ux, y0, uz); w.scene.add(u);
+    // Kept clear of the side-wall frames (x=±5.89) and the partition-wing frames (x=±4, z≈6): placed at x≈±2.7, z≈±3.85.
+    // 2026-12-30 사용자 지시: 아치 앞 벽 동선을 막지 않도록 z 오프셋을 ±4.3 → ±3.85로 당겨 벽 쪽 통로를 비운다.
+    const ux = ri % 2 === 0 ? -2.7 : 2.7, uz = ri * 12 + (ri % 2 === 0 ? 3.85 : -3.85), u = new THREE.Group(); u.position.set(ux, y0, uz); w.scene.add(u);
     {
       // Fluted pedestal urn with a rolled gold lip.
       const urnGeo = flute(new THREE.LatheGeometry([[0, 0], [.19, 0], [.275, .045], [.335, .16], [.325, .34], [.255, .53], [.165, .66], [.14, .73], [.185, .79], [.245, .855], [.275, .895], [.258, .915], [.22, .895], [.17, .82], [0, .80]].map(([rr, y]) => new THREE.Vector2(rr, y)), 56), 10, .045, .72, .9, .07);
